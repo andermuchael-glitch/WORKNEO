@@ -31,11 +31,17 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: npm run build
 
+      - name: Generate installable PWA icons
+        run: |
+          npm install --no-save sharp
+          node --input-type=module -e "import sharp from 'sharp'; await sharp('icon.svg').resize(192,192).png().toFile('dist/icon-192.png'); await sharp('icon.svg').resize(512,512).png().toFile('dist/icon-512.png')"
+
       - name: Prepare GitHub Pages files
         run: |
           cp manifest.webmanifest dist/manifest.webmanifest
           cp sw.js dist/sw.js
           cp icon.svg dist/icon.svg
+          cp public/neocooler-logo.svg dist/neocooler-logo.svg
           cp dist/index.html dist/404.html
           touch dist/.nojekyll
 
