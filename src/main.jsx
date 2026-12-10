@@ -194,6 +194,7 @@ function PublicShare({data,loading,error,filters,setFilters}){
      if(filters.listId&&report.listId!==filters.listId)continue;
      for(const item of (report.items||[])){
        if(filters.product&&item.product!==filters.product)continue;
+       if(filters.sublimador&&item.sublimador!==filters.sublimador)continue;
        const product=String(item.product||'—'),qty=n(item.qty),key=date+'|'+product;
        cells.set(key,(cells.get(key)||0)+qty);
        period.set(product,(period.get(product)||0)+qty);
@@ -203,7 +204,7 @@ function PublicShare({data,loading,error,filters,setFilters}){
    const products=[...period.keys()].sort((a,b)=>a.localeCompare(b));
    const daily=[...dates].sort((a,b)=>a.localeCompare(b)).map(date=>({date,values:products.map(product=>({product,qty:cells.get(date+'|'+product)||0})),total:products.reduce((sum,product)=>sum+(cells.get(date+'|'+product)||0),0)}));
    return {daily,products,period:products.map(product=>({product,qty:period.get(product)||0})),total:[...period.values()].reduce((sum,qty)=>sum+qty,0)};
- },[reports,filters.startDate,filters.endDate,filters.costureira,filters.listId,filters.product]);
+ },[reports,filters.startDate,filters.endDate,filters.costureira,filters.listId,filters.product,filters.sublimador]);
  const statusFor=o=>o.sewing>0?(o.pending>0?'PARCIAL':'NA COSTURA'):(o.pending>0?'PENDENTE':'RETORNADO');
  const setFilter=(patch)=>setFilters({...filters,...patch});
  const resetFilters=()=>setFilters({startDate:'',endDate:'',costureira:share.share_type==='seamstress'?(share.costureira||''):'',product:'',sublimador:'',listId:share.share_type==='list'?(share.list_id||''):'',search:'',onlySewing:false});
