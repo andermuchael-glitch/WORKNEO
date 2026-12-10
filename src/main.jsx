@@ -57,7 +57,7 @@ function PublicShare({data,loading,error,filters,setFilters}){
  const onlySewing=Boolean(filters.onlySewing),showPending=Boolean(filters.showPending);
  const products=useMemo(()=>[...new Set([...reports.flatMap(r=>(r.items||[]).map(i=>i.product).filter(Boolean)),...lists.flatMap(l=>(l.items||[]).map(i=>i.product).filter(Boolean))])].sort((a,b)=>a.localeCompare(b,'pt-BR',{sensitivity:'base'})),[reports,lists]);
  const costureiras=useMemo(()=>[...new Set(reports.map(r=>r.costureira).filter(Boolean))].sort(),[reports]);
- const sublimadores=useMemo(()=>[...new Set(reports.flatMap(r=>(r.items||[]).map(i=>i.sublimador)).filter(Boolean))].sort(),[reports]);
+ const sublimadores=useMemo(()=>[...new Set([...reports.flatMap(r=>(r.items||[]).map(i=>i.sublimador)),...lists.flatMap(l=>(l.items||[]).map(i=>i.sublimador))].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR',{sensitivity:'base'})),[reports,lists]);
  const baseRows=useMemo(()=>{
    const clean={...filters};delete clean.search;delete clean.onlySewing;
    return filterProductionRows(data,clean);
