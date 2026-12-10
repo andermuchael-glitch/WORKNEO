@@ -1,6 +1,6 @@
 const CACHE_PREFIX='workneo-';
-const CACHE_VERSION='workneo-shell-v3';
-const APP_SHELL=['./','./index.html','./manifest.webmanifest','./icon.svg'];
+const CACHE_VERSION='workneo-shell-v4';
+const APP_SHELL=['./','./index.html','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png','./neocooler-logo.svg'];
 self.addEventListener('install',event=>{
   event.waitUntil((async()=>{
     const cache=await caches.open(CACHE_VERSION);
