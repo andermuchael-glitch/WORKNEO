@@ -434,3 +434,82 @@ body.theme-black .top{background:linear-gradient(110deg,#101827,#17243a)!importa
 .order-view-switch button.active{background:#1767e8;color:#fff;box-shadow:0 4px 12px #1767e833}
 .order-view-switch button:focus-visible{outline:3px solid #8bb8ff;outline-offset:2px}
 @media(max-width:520px){.order-view-switch{width:100%;display:grid;grid-template-columns:1fr 1fr}.order-view-switch button{padding:10px 8px;font-size:11px}}
+
+
+/* BLACK — correção global de contraste e consistência em TODAS as abas */
+html.theme-black body,
+body.theme-black,
+body.theme-black #root,
+body.theme-black .app{background:#111827!important;color:#e8eef8!important}
+body.theme-black .page,
+body.theme-black .page *{scrollbar-color:#526780 #172235}
+body.theme-black .page :is(p,span,label,small,strong,b,em,li,dt,dd,legend,figcaption){text-shadow:none}
+body.theme-black .page :is(label,.form-grid label,.filter-field,.tracking-toggle,.return-sort-toolbar label){color:#d3deec!important}
+body.theme-black .page :is(.section-head p,.hint,.empty,.muted,.help-text,.subtitle,.caption,.product-search-hint){color:#b5c4d8!important}
+body.theme-black .page :is(input:not([type=checkbox]):not([type=radio]),select,textarea,.qty,.edit-color-input){
+ background:#111c2d!important;color:#f5f8ff!important;border:1px solid #526781!important;
+ caret-color:#75c7ff!important;box-shadow:none
+}
+body.theme-black .page :is(input,select,textarea)::placeholder{color:#a5b5ca!important;opacity:1!important}
+body.theme-black .page :is(input,select,textarea):focus{outline:none!important;border-color:#75c7ff!important;box-shadow:0 0 0 3px #55b8ff30!important}
+body.theme-black .page select option{background:#111c2d!important;color:#f5f8ff!important}
+body.theme-black .page input[type=checkbox],
+body.theme-black .page input[type=radio]{accent-color:#55b8ff}
+body.theme-black .page :is(button,.secondary-action,.actions button,.status-filters button,.list-view-switch button,.order-view-switch button){
+ color:#e7f0fc
+}
+body.theme-black .page :is(.secondary-action,.actions button,.list-view-switch button,.order-view-switch button,.tracking-toggle,.clear-search){
+ background:#26364b!important;color:#e7f0fc!important;border:1px solid #526781!important
+}
+body.theme-black .page :is(.secondary-action:hover,.actions button:hover,.list-view-switch button:hover,.order-view-switch button:hover){
+ background:#344b66!important;border-color:#75c7ff!important;color:#fff!important
+}
+body.theme-black .page :is(.primary,.create-row button,.status-filters button.active,.list-view-switch button.active,.order-view-switch button.active){
+ background:linear-gradient(135deg,#1688f8,#6657ef)!important;color:#fff!important;border-color:transparent!important
+}
+body.theme-black .page :is(.danger,button.danger){
+ background:#49232b!important;color:#ffc1c7!important;border:1px solid #a64b59!important
+}
+body.theme-black .page :is(.panel,.summary-card,.saved,.order-card,.color-group,.list-order-card,.list-card,.production-premium,.quick-launch-card,.detail-grid>div,.return-report,.return-summary>div,.report-card,.stat-card,.sub-card){
+ background:#1e293b!important;color:#e8eef8!important;border-color:#3b4d65!important
+}
+body.theme-black .page :is(.list-card,.summary-card,.saved,.list-order-card,.return-report,.stat-card,.sub-card) :is(span,small,p,label){color:#c0cee0!important}
+body.theme-black .page :is(.table-wrap,.separation-table,.production-table-wrap){background:#1b283a!important;border-color:#40536c!important}
+body.theme-black .page table{background:#1e293b!important;color:#e8eef8!important}
+body.theme-black .page table thead th,
+body.theme-black .page table th{background:#293c55!important;color:#e2edfb!important;border-color:#40536c!important}
+body.theme-black .page table tbody td{background:#1e293b!important;color:#e8eef8!important;border-color:#3b4d65!important}
+body.theme-black .page table tbody tr:nth-child(even) td{background:#223147!important}
+body.theme-black .page table tbody tr:hover td{background:#2b405a!important}
+body.theme-black .page table .empty{background:#1e293b!important;color:#b5c4d8!important}
+body.theme-black .page :is(.table-wrap,.separation-table) :is(input,select,textarea,.qty){
+ background:#111c2d!important;color:#fff!important;border-color:#60758f!important
+}
+body.theme-black .page :is(.eyebrow,.section-kicker){color:#80caff!important}
+body.theme-black .page :is(.badge,.pill,.chip,.tag){filter:none}
+body.theme-black .page a{color:#80caff}
+body.theme-black .page hr{border-color:#40536c}
+body.theme-black .page :is(.modal,.dialog,.popover,.dropdown-menu,.context-menu){
+ background:#1e293b!important;color:#edf5ff!important;border-color:#465b75!important
+}
+body.theme-black .page :is(.modal,.dialog,.popover,.dropdown-menu,.context-menu) :is(p,span,label,small,strong){color:#e1ebf8!important}
+body.theme-black .page :is(.modal,.dialog,.popover,.dropdown-menu,.context-menu) :is(input,select,textarea){
+ background:#111c2d!important;color:#fff!important;border-color:#526781!important
+}
+body.theme-black .page :is(.list-item-actions,.list-item-actions button){color:#edf5ff}
+body.theme-black .page .list-items-table .edit-color-input,
+body.theme-black .page .list-items-table input.qty,
+body.theme-black .page .list-items-table select{
+ background:#111c2d!important;color:#f5f8ff!important;border:1px solid #60758f!important
+}
+body.theme-black .page .list-items-table .list-item-actions .secondary-action{
+ background:#263b52!important;color:#eaf3ff!important;border-color:#526781!important
+}
+body.theme-black .page .list-items-table .list-item-actions .primary{
+ background:linear-gradient(135deg,#1688f8,#6657ef)!important;color:#fff!important
+}
+body.theme-black .page :is(.message,.toast,.notification){background:#0b1220!important;color:#f5f8ff!important;border:1px solid #526781!important}
+@media(max-width:600px){
+ body.theme-black .page :is(input,select,textarea){min-height:44px}
+ body.theme-black .page .table-wrap{border-radius:12px}
+}
