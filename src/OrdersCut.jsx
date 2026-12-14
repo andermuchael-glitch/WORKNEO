@@ -79,12 +79,44 @@ export default function OrdersCut({workspace,session,setMessage,reports=[]}){
   }catch(e){setMessage('Não foi possível ler este PDF. PDFs digitalizados como imagem precisam de OCR.');setPdfFile(null)}
   setPdfBusy(false);
  };
- const legacyOrderHasProduction=(orderNumber)=>{
-  const key=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9]/gi,'').toUpperCase();
-  const target=key(orderNumber);
-  if(!target)return false;
-  return (reports||[]).some(report=>(report.items||[]).some(item=>key(item.pedido)===target&&Number(item.qty)>0));
- };
+ const normalizeMatch=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9]/gi,'').toUpperCase();
+ const productionByOrderProduct=useMemo(()=>{
+  const map=new Map();
+  for(const report of reports||[]){
+   for(const item of report.items||[]){
+    const order=normalizeMatch(item.pedido),product=normalizeMatch(item.product);
+    if(!order||!product)continue;
+    const key=order+'|'+product,old=map.get(key)||{sent:0,returned:0};
+    const sent=Math.max(0,Number(item.qty)||0);
+    const eventReturns=(report.returns||[]).reduce((sum,ret)=>sum+(ret.items||[]).filter(entry=>entry.itemId===item.id).reduce((n,entry)=>n+Math.max(0,Number(entry.qty)||0),0),0);
+    old.sent+=sent;
+    old.returned+=Math.min(sent,Math.max(Number(item.returnedQty)||0,eventReturns));
+    map.set(key,old);
+   }
+  }
+  return map;
+ },[reports]);
+ const currentProgress=useMemo(()=>{
+  if(!current)return {rows:[],total:0,cut:0,sent:0,returned:0,inSewing:0,pending:0,completed:0,percent:0};
+  const grouped=new Map();
+  for(const item of current.workneo_order_items||[]){
+   const key=normalizeMatch(item.product_name);
+   const row=grouped.get(key)||{product:item.product_name,code:item.product_code||'',quantity:0,cut:0,sewingRequired:false};
+   row.quantity+=Math.max(0,Number(item.quantity)||0);
+   row.cut+=Math.min(Number(item.quantity)||0,Math.max(0,Number(item.legacy_cut_quantity)||0)+Math.max(0,Number(item.cut_quantity)||0));
+   row.sewingRequired=row.sewingRequired||item.sewing_required!==false;
+   if(!row.code)row.code=item.product_code||'';
+   grouped.set(key,row);
+  }
+  const rows=[...grouped.values()].map(row=>{
+   const history=productionByOrderProduct.get(normalizeMatch(current.order_number)+'|'+normalizeMatch(row.product))||{sent:0,returned:0};
+   const sent=Math.min(row.quantity,history.sent),returned=Math.min(sent,history.returned),inSewing=Math.max(0,sent-returned),pending=Math.max(0,row.quantity-sent);
+   const completed=row.sewingRequired?returned:Math.min(row.quantity,row.cut);
+   return {...row,sent,returned,inSewing,pending,completed,percent:row.quantity?completed/row.quantity*100:0,status:row.sewingRequired?(returned>=row.quantity?'CONCLUÍDO':sent>0?'EM PRODUÇÃO':'AGUARDANDO COSTURA'):'CONCLUÍDO · SEM COSTURA'};
+  });
+  const total=rows.reduce((n,row)=>n+row.quantity,0),cut=rows.reduce((n,row)=>n+Math.min(row.quantity,row.cut),0),sent=rows.reduce((n,row)=>n+row.sent,0),returned=rows.reduce((n,row)=>n+row.returned,0),inSewing=rows.reduce((n,row)=>n+row.inSewing,0),pending=rows.reduce((n,row)=>n+(row.sewingRequired?row.pending:0),0),completed=rows.reduce((n,row)=>n+row.completed,0);
+  return {rows,total,cut,sent,returned,inSewing,pending,completed,percent:total?completed/total*100:0};
+ },[current,productionByOrderProduct]);
  const updatePdfItem=(index,key,value)=>setPdfItems(items=>items.map((item,i)=>i===index?{...item,[key]:value}:item));
  const removePdfItem=index=>setPdfItems(items=>items.filter((_,i)=>i!==index));
  const importPdf=async()=>{
@@ -119,7 +151,7 @@ export default function OrdersCut({workspace,session,setMessage,reports=[]}){
  };
  const recordCut=async(item)=>{
   const value=Number(cutQty[item.id]||0);
-  const already=legacyOrderHasProduction(current?.order_number)?Number(item.quantity):Number(item.legacy_cut_quantity||0)+Number(item.cut_quantity||0);
+  const already=Math.min(Number(item.quantity),Number(item.legacy_cut_quantity||0)+Number(item.cut_quantity||0));
   const remaining=Math.max(0,Number(item.quantity)-already);
   if(value<=0||value>remaining){setMessage('Informe uma quantidade maior que zero e até '+fmt(remaining)+'.');return}
   setBusy(true);
@@ -139,7 +171,7 @@ export default function OrdersCut({workspace,session,setMessage,reports=[]}){
   setSelected('');setCutQty(v=>{const next={...v};for(const item of current.workneo_order_items||[])delete next[item.id];return next});
   await load();setMessage('Pedido '+current.order_number+' e seus produtos foram excluídos.');setBusy(false);
  };
- const totals=useMemo(()=>orders.reduce((a,o)=>{for(const i of o.workneo_order_items||[]){a.items++;a.total+=Number(i.quantity);const cut=legacyOrderHasProduction(o.order_number)?Number(i.quantity):Math.min(Number(i.quantity),Number(i.legacy_cut_quantity||0)+Number(i.cut_quantity||0));a.cut+=cut}return a},{items:0,total:0,cut:0}),[orders,reports]);
+ const totals=useMemo(()=>orders.reduce((a,o)=>{for(const i of o.workneo_order_items||[]){a.items++;a.total+=Number(i.quantity);a.cut+=Math.min(Number(i.quantity),Number(i.legacy_cut_quantity||0)+Number(i.cut_quantity||0))}return a},{items:0,total:0,cut:0}),[orders]);
  return <main className="page">
   <section className="panel">
    <div className="section-head"><div><div className="eyebrow">📦 NOVO MÓDULO</div><h2>PEDIDOS E CORTE</h2><p>Cadastro estruturado separado das listas antigas. O registro de corte é feito somente quando a quantidade foi realmente cortada.</p></div></div>
@@ -152,7 +184,7 @@ export default function OrdersCut({workspace,session,setMessage,reports=[]}){
   </section>
   {current&&<section className="panel"><div className="section-head"><div><div className="eyebrow">PEDIDO SELECIONADO</div><h2>Pedido {current.order_number}</h2><p>{current.customer_name||'Cliente não informado'}</p></div>{admin&&<button className="secondary-action" disabled={busy} onClick={deleteOrder}>🗑 EXCLUIR PEDIDO</button>}</div>
    {admin&&<><h3>Adicionar produto</h3><div className="form-grid"><label>PRODUTO / CÓDIGO<select value={productCode} onChange={e=>{setProductCode(e.target.value);setProductName(CATALOG.find(x=>x[0]===e.target.value)?.[1]||'')}}><option value="">Selecione...</option>{CATALOG.map(([code,name])=><option key={code} value={code}>{code} · {name}</option>)}</select></label><label>NOME DO PRODUTO<input value={productName} onChange={e=>setProductName(e.target.value)} placeholder="Confirme o nome do produto"/></label>{sewing!=='no'&&<label>COR<select value={color} onChange={e=>setColor(e.target.value)}><option value="">Selecione...</option>{COLORS.map(c=><option key={c}>{c}</option>)}</select></label>}<label>QUANTIDADE<input type="number" min="0.01" step="0.01" value={qty} onChange={e=>setQty(e.target.value)}/></label><label>PRECISA DE COSTURA?<select value={sewing} onChange={e=>setSewing(e.target.value)}><option value="">Definir depois</option><option value="yes">Sim</option><option value="no">Não</option></select></label></div><button className="primary" disabled={busy} onClick={addItem}>＋ ADICIONAR PRODUTO</button></>}
-   <div className="table-wrap" style={{marginTop:18}}><table><thead><tr><th>PRODUTO</th><th>COR</th><th>Nº PEDIDO</th><th>QUANTIDADE</th><th>STATUS</th></tr></thead><tbody>{(current.workneo_order_items||[]).map(i=>{const legacyCut=legacyOrderHasProduction(current.order_number),done=legacyCut?Number(i.quantity):Math.min(Number(i.quantity),Number(i.legacy_cut_quantity||0)+Number(i.cut_quantity||0)),isCut=done>=Number(i.quantity);return <tr key={i.id}><td><b>{i.product_name}</b><div className="hint">{i.product_code||"Sem código"}</div></td><td>{i.color||"—"}</td><td>{current.order_number}</td><td>{fmt(i.quantity)}</td><td><b style={{color:isCut?'#16a36a':'#d97706'}}>{isCut?'CORTADO':'PENDENTE'}</b></td></tr>})}</tbody></table></div><p className="hint">O status dos pedidos antigos é associado pelo número do pedido. Se houver ao menos um envio registrado nos relatórios antigos para esse número, os produtos do pedido são considerados cortados. Os relatórios antigos não são modificados.</p>
+   <div className="summary-grid" style={{marginTop:18}}><article className="summary-card"><b>{currentProgress.percent.toFixed(1).replace('.',',')}%</b><small>CONCLUSÃO DO PEDIDO</small></article><article className="summary-card"><b>{fmt(currentProgress.completed)} / {fmt(currentProgress.total)}</b><small>PEÇAS CONCLUÍDAS</small></article><article className="summary-card"><b>{fmt(currentProgress.inSewing)}</b><small>EM COSTURA</small></article><article className="summary-card"><b>{fmt(currentProgress.pending)}</b><small>AGUARDANDO ENVIO À COSTURA</small></article></div><div className="progress-track" style={{height:12,background:'#334155',borderRadius:20,overflow:'hidden',margin:'12px 0 18px'}}><div style={{height:'100%',width:currentProgress.percent+'%',background:'#16a36a',borderRadius:20,transition:'width .25s'}}/></div><div className="hint">Corte: {fmt(currentProgress.cut)} · Enviado à costura: {fmt(currentProgress.sent)} · Retornado: {fmt(currentProgress.returned)} · Em costura: {fmt(currentProgress.inSewing)}</div><div className="table-wrap" style={{marginTop:18}}><table><thead><tr><th>PRODUTO</th><th>CÓDIGO</th><th>PEDIDO</th><th>QUANTIDADE</th><th>CORTADO</th><th>ENVIADO</th><th>RETORNOU</th><th>EM COSTURA</th><th>FALTA ENVIAR</th><th>STATUS</th></tr></thead><tbody>{currentProgress.rows.map((row,index)=><tr key={normalizeMatch(row.product)+'-'+index}><td><b>{row.product}</b></td><td>{row.code||'—'}</td><td>{current.order_number}</td><td>{fmt(row.quantity)}</td><td>{fmt(Math.min(row.quantity,row.cut))}</td><td>{fmt(row.sent)}</td><td>{fmt(row.returned)}</td><td>{fmt(row.inSewing)}</td><td>{fmt(row.sewingRequired?row.pending:0)}</td><td><b style={{color:row.status.startsWith('CONCLUÍDO')?'#16a36a':row.sent>0?'#d97706':'#94a3b8'}}>{row.status}</b></td></tr>)}</tbody></table></div><p className="hint">Conciliação automática por número do pedido e nome do produto. Os envios e retornos vêm dos relatórios antigos de costura; quantidades são limitadas ao total solicitado para evitar ultrapassar 100%. Itens marcados sem costura são considerados concluídos após o corte.</p>
   </section>}
  </main>
 }
