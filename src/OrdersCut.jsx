@@ -36,7 +36,7 @@ function parseOrderPdf(lines){
 
 const COLORS=['PRETO','ROYAL','MARINHO','VERMELHO','PINK','ROSA BEBÊ','VERDE','AMARELO','LILÁS','VERDE PALMEIRAS','BRANCO','CELESTE','LARANJA','VERDE ÁGUA','MARROM','CREME','BEGE','AZUL BEBÊ','CINZA'];
 const fmt=v=>Number(v||0).toLocaleString('pt-BR',{maximumFractionDigits:2});
-export default function OrdersCut({workspace,session,setMessage}){
+export default function OrdersCut({workspace,session,setMessage,reports=[]}){
  const [orders,setOrders]=useState([]),[loading,setLoading]=useState(true),[orderNo,setOrderNo]=useState(''),[customer,setCustomer]=useState('');
  const [productCode,setProductCode]=useState(''),[productName,setProductName]=useState(''),[color,setColor]=useState(''),[qty,setQty]=useState(''),[sewing,setSewing]=useState('');
  const [selected,setSelected]=useState(''),[busy,setBusy]=useState(false),[cutQty,setCutQty]=useState({});
@@ -76,19 +76,36 @@ export default function OrdersCut({workspace,session,setMessage}){
   }catch(e){setMessage('Não foi possível ler este PDF. PDFs digitalizados como imagem precisam de OCR.');setPdfFile(null)}
   setPdfBusy(false);
  };
+ const legacySewingFor=(productName,orderNumber)=>{
+  const key=value=>String(value||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^A-Z0-9]/gi,'').toUpperCase();
+  const matches=[];
+  for(const report of reports||[]){
+   for(const item of report.items||[]){
+    if(key(item.pedido)!==key(orderNumber)||key(item.product)!==key(productName))continue;
+    const returned=Math.min(Number(item.qty)||0,Math.max(Number(item.returnedQty)||0,(report.returns||[]).reduce((sum,ret)=>sum+(ret.items||[]).filter(entry=>entry.itemId===item.id).reduce((v,entry)=>v+(Number(entry.qty)||0),0),0)));
+    matches.push({id:item.id,reportId:report.id,sent:Number(item.qty)||0,returned});
+   }
+  }
+  return {sent:matches.reduce((sum,x)=>sum+x.sent,0),returned:matches.reduce((sum,x)=>sum+x.returned,0),atSewing:matches.reduce((sum,x)=>sum+Math.max(0,x.sent-x.returned),0),ids:[...new Set(matches.map(x=>x.id).filter(Boolean))]};
+ };
  const updatePdfItem=(index,key,value)=>setPdfItems(items=>items.map((item,i)=>i===index?{...item,[key]:value}:item));
  const removePdfItem=index=>setPdfItems(items=>items.filter((_,i)=>i!==index));
  const importPdf=async()=>{
   if(!pdfFile||!pdfOrderNo.trim()){setMessage('Selecione o PDF e informe o número do pedido.');return}
   if(!pdfItems.length||pdfItems.some(i=>!i.name.trim()||Number(i.quantity)<=0)){setMessage('Confira os produtos e quantidades antes de salvar.');return}
   setBusy(true);
+  const {data:existing,error:checkError}=await supabase.from('workneo_orders').select('id').eq('workspace_id',workspace.workspace_id).eq('order_number',pdfOrderNo.trim()).limit(1);
+  if(checkError){setMessage('Não foi possível verificar se o pedido já existe: '+checkError.message);setBusy(false);return}
+  if(existing?.length){setMessage('O pedido '+pdfOrderNo+' já existe em Pedidos e Corte. Selecione o pedido existente para evitar duplicação.');setBusy(false);return}
+  const reconciled=pdfItems.map(i=>({...i,legacy:legacySewingFor(i.name,pdfOrderNo)}));
   const {data,error}=await supabase.from('workneo_orders').insert({workspace_id:workspace.workspace_id,order_number:pdfOrderNo.trim(),customer_name:pdfCustomer.trim()||null,source:'pdf',created_by:session.user.id}).select().single();
   if(error){setMessage('Não foi possível criar o pedido: '+error.message);setBusy(false);return}
-  const rows=pdfItems.map(i=>({order_id:data.id,product_code:i.code||null,product_name:i.name.trim(),color:null,quantity:Number(i.quantity),sewing_required:null}));
+  const rows=reconciled.map(i=>({order_id:data.id,product_code:i.code||null,product_name:i.name.trim(),color:'SEM COR',quantity:Number(i.quantity),sewing_required:null,legacy_cut_quantity:Math.min(Number(i.quantity),i.legacy.sent),source_sewing_report_item_ids:i.legacy.ids}));
   const saved=await supabase.from('workneo_order_items').insert(rows);
   if(saved.error){setMessage('Pedido criado, mas houve falha ao salvar os produtos: '+saved.error.message);setBusy(false);return}
   setSelected(data.id);setPdfFile(null);setPdfText('');setPdfOrderNo('');setPdfCustomer('');setPdfItems([]);await load();
-  setMessage('Pedido e '+rows.length+' produto(s) importados. O PDF foi usado somente para leitura local; não foi armazenado.');
+  const matched=reconciled.filter(i=>i.legacy.sent>0).length;
+  setMessage('Pedido importado e conciliado com a costura antiga: '+matched+' produto(s) já tinham envio registrado. Esses envios foram preservados e considerados no histórico de corte. PDF não armazenado.');
   setBusy(false);
  };
  const addOrder=async()=>{
@@ -133,7 +150,7 @@ export default function OrdersCut({workspace,session,setMessage}){
    <div className="section-head"><div><div className="eyebrow">📦 NOVO MÓDULO</div><h2>PEDIDOS E CORTE</h2><p>Cadastro estruturado separado das listas antigas. O registro de corte é feito somente quando a quantidade foi realmente cortada.</p></div></div>
    <div className="summary-grid"><article className="summary-card"><b>{orders.length}</b><small>PEDIDOS</small></article><article className="summary-card"><b>{fmt(totals.total)}</b><small>PEÇAS NOS PEDIDOS</small></article><article className="summary-card"><b>{fmt(totals.cut)}</b><small>CORTE REGISTRADO</small></article><article className="summary-card"><b>{fmt(Math.max(0,totals.total-totals.cut))}</b><small>FALTA CORTAR</small></article></div>
   </section>
-  {admin&&<section className="panel"><h3>📄 IMPORTAR PEDIDO POR PDF</h3><p>Selecione o PDF para leitura local. O arquivo não será enviado nem armazenado; somente os dados confirmados serão salvos.</p><label>ARQUIVO PDF<input type="file" accept="application/pdf,.pdf" onChange={e=>readPdf(e.target.files?.[0])}/></label>{pdfBusy&&<div className="hint">Lendo PDF...</div>}{pdfFile&&<><div className="hint" style={{marginTop:10}}>Arquivo lido localmente: {pdfFile.name}</div><div className="form-grid"><label>NÚMERO DO PEDIDO<input value={pdfOrderNo} onChange={e=>setPdfOrderNo(e.target.value)} placeholder="Confirme o número"/></label><label>CLIENTE (OPCIONAL)<input value={pdfCustomer} onChange={e=>setPdfCustomer(e.target.value)} placeholder="Nome do cliente"/></label></div><h4>Produtos encontrados — confira antes de salvar</h4><div className="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>PRODUTO</th><th>QUANTIDADE</th><th></th></tr></thead><tbody>{pdfItems.map((item,index)=><tr key={index}><td><input value={item.code} onChange={e=>updatePdfItem(index,'code',e.target.value)}/></td><td><input value={item.name} onChange={e=>updatePdfItem(index,'name',e.target.value)}/></td><td><input type="number" min="1" value={item.quantity} onChange={e=>updatePdfItem(index,'quantity',e.target.value)}/></td><td><button className="secondary-action" onClick={()=>removePdfItem(index)}>Remover</button></td></tr>)}</tbody></table></div><details><summary>Conferir texto extraído do PDF</summary><pre style={{whiteSpace:'pre-wrap',maxHeight:240,overflow:'auto'}}>{pdfText||'Nenhum texto encontrado.'}</pre></details><button className="primary" disabled={busy||pdfBusy||!pdfItems.length} onClick={importPdf}>CONFIRMAR E CRIAR PEDIDO</button></>}</section>}
+  {admin&&<section className="panel"><h3>📄 IMPORTAR PEDIDO POR PDF</h3><p>Selecione o PDF para leitura local. O arquivo não será enviado nem armazenado; somente os dados confirmados serão salvos.</p><label>ARQUIVO PDF<input type="file" accept="application/pdf,.pdf" onChange={e=>readPdf(e.target.files?.[0])}/></label>{pdfBusy&&<div className="hint">Lendo PDF...</div>}{pdfFile&&<><div className="hint" style={{marginTop:10}}>Arquivo lido localmente: {pdfFile.name}</div><div className="form-grid"><label>NÚMERO DO PEDIDO<input value={pdfOrderNo} onChange={e=>setPdfOrderNo(e.target.value)} placeholder="Confirme o número"/></label><label>CLIENTE (OPCIONAL)<input value={pdfCustomer} onChange={e=>setPdfCustomer(e.target.value)} placeholder="Nome do cliente"/></label></div><h4>Produtos encontrados — conferência e conciliação com a costura</h4><div className="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>PRODUTO</th><th>QTD. PEDIDO</th><th>JÁ ENVIADO</th><th>RETORNOU</th><th>NA COSTURA</th><th></th></tr></thead><tbody>{pdfItems.map((item,index)=>{const legacy=legacySewingFor(item.name,pdfOrderNo);return <tr key={index}><td><input value={item.code} onChange={e=>updatePdfItem(index,'code',e.target.value)}/></td><td><input value={item.name} onChange={e=>updatePdfItem(index,'name',e.target.value)}/></td><td><input type="number" min="1" value={item.quantity} onChange={e=>updatePdfItem(index,'quantity',e.target.value)}/></td><td>{fmt(legacy.sent)}</td><td>{fmt(legacy.returned)}</td><td>{fmt(legacy.atSewing)}</td><td><button className="secondary-action" onClick={()=>removePdfItem(index)}>Remover</button></td></tr>})}</tbody></table></div><p className="hint">A conciliação usa o número do pedido e o nome do produto nos relatórios antigos. Os envios e retornos antigos não serão alterados. Quantidades já enviadas serão marcadas como corte legado, limitadas à quantidade do novo pedido.</p><details><summary>Conferir texto extraído do PDF</summary><pre style={{whiteSpace:'pre-wrap',maxHeight:240,overflow:'auto'}}>{pdfText||'Nenhum texto encontrado.'}</pre></details><button className="primary" disabled={busy||pdfBusy||!pdfItems.length} onClick={importPdf}>CONFIRMAR E CRIAR PEDIDO</button></>}</section>}
   {admin&&<section className="panel"><h3>＋ CADASTRAR PEDIDO</h3><div className="form-grid"><label>NÚMERO DO PEDIDO<input value={orderNo} onChange={e=>setOrderNo(e.target.value)} placeholder="Ex.: 12345"/></label><label>CLIENTE (OPCIONAL)<input value={customer} onChange={e=>setCustomer(e.target.value)} placeholder="Nome do cliente"/></label></div><button className="primary" disabled={busy} onClick={addOrder}>CRIAR PEDIDO</button></section>}
   <section className="panel"><div className="section-head"><div><h2>📋 PEDIDOS CADASTRADOS</h2><p>Selecione um pedido para conferir produtos e andamento do corte.</p></div><button className="secondary-action" onClick={load}>↻ ATUALIZAR</button></div>
    {loading?<div className="empty">Carregando pedidos...</div>:orders.length===0?<div className="empty">Nenhum pedido cadastrado neste módulo.</div>:<div className="saved-list">{orders.map(o=><button key={o.id} className={'list-card '+(current?.id===o.id?'selected':'')} onClick={()=>setSelected(o.id)}><b>Pedido {o.order_number}</b><span>{o.customer_name||'Sem cliente'} · {(o.workneo_order_items||[]).length} produto(s)</span></button>)}</div>}
