@@ -57,3 +57,11 @@ O WORKNEO então permite criar links somente para leitura com escopo:
 O visitante pode filtrar por período, costureira, produto e lista dentro do escopo autorizado. O link não expõe materiais, custos, e-mails ou a tabela privada `workneo_data`.
 
 A página compartilhada atualiza os dados automaticamente a cada 5 segundos. O proprietário pode desativar qualquer link criado.
+
+
+## 7. Fundação do módulo Pedidos e Corte
+
+Depois de fazer um backup, execute `supabase/workneo_orders_cut.sql` no SQL Editor.
+Este script cria as tabelas normalizadas de pedidos, itens, lotes de corte e aprovações de excedente. Ele não modifica as listas ou relatórios antigos.
+
+**Importante:** esta etapa prepara o banco. A importação de PDF, a migração assistida dos pedidos em andamento e as telas operacionais dependem da próxima etapa do aplicativo. Não lance pedidos nesta estrutura diretamente pelo SQL.
