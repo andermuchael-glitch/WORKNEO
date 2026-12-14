@@ -27,8 +27,11 @@ function parseOrderPdf(lines){
   if(!/^\d{1,6}(?:[.,]\d+)?\s+/.test(line))continue;
   const qm=line.match(/^(\d{1,6}(?:[.,]\d+)?)/),qty=Number(qm[1].replace(/\./g,'').replace(',','.'));
   if(!Number.isFinite(qty)||qty<=0)continue;
-  const nearby=normalizeText([line,...upper.slice(i+1,i+3)].join(' '));
-  const found=codes.find(([code])=>new RegExp('(^|[^A-Z0-9])'+code+'([^A-Z0-9]|$)').test(nearby));
+  // Nunca buscar o código nas linhas seguintes: isso desloca os produtos.
+  const productLine=normalizeText(line.replace(/^\d{1,6}(?:[.,]\d+)?\s+/,''));
+  const leadingCode=productLine.match(/^([A-Z0-9]+)\s+(?:-\s*)?NEO\b/);
+  const exactCode=leadingCode?.[1];
+  const found=exactCode?CATALOG.find(([code])=>code===exactCode):codes.find(([code])=>new RegExp('(^|[^A-Z0-9])'+code+'([^A-Z0-9]|$)').test(productLine));
   if(found)products.push({code:found[0],name:found[1],quantity:qty});
  }
  return {orderNumber:orderMatch?.[1]||'',customer,products};
