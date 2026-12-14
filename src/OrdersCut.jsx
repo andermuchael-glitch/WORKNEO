@@ -91,15 +91,13 @@ export default function OrdersCut({workspace,session,setMessage,reports=[]}){
   const {data:existing,error:checkError}=await supabase.from('workneo_orders').select('id').eq('workspace_id',workspace.workspace_id).eq('order_number',pdfOrderNo.trim()).limit(1);
   if(checkError){setMessage('Não foi possível verificar se o pedido já existe: '+checkError.message);setBusy(false);return}
   if(existing?.length){setMessage('O pedido '+pdfOrderNo+' já existe em Pedidos e Corte. Selecione o pedido existente para evitar duplicação.');setBusy(false);return}
-  const reconciled=pdfItems.map(i=>({...i,legacy:legacySewingFor(i.name,pdfOrderNo)}));
   const {data,error}=await supabase.from('workneo_orders').insert({workspace_id:workspace.workspace_id,order_number:pdfOrderNo.trim(),customer_name:pdfCustomer.trim()||null,source:'pdf',created_by:session.user.id}).select().single();
   if(error){setMessage('Não foi possível criar o pedido: '+error.message);setBusy(false);return}
-  const rows=reconciled.map(i=>({order_id:data.id,product_code:i.code||null,product_name:i.name.trim(),color:'SEM COR',quantity:Number(i.quantity),sewing_required:null,legacy_cut_quantity:Number(i.quantity)}));
+  const rows=pdfItems.map(i=>({order_id:data.id,product_code:i.code||null,product_name:i.name.trim(),color:'SEM COR',quantity:Number(i.quantity),sewing_required:null,legacy_cut_quantity:Number(i.quantity)}));
   const saved=await supabase.from('workneo_order_items').insert(rows);
   if(saved.error){setMessage('Pedido criado, mas houve falha ao salvar os produtos: '+saved.error.message);setBusy(false);return}
   setSelected(data.id);setPdfFile(null);setPdfText('');setPdfOrderNo('');setPdfCustomer('');setPdfItems([]);await load();
-  const matched=reconciled.filter(i=>i.legacy.sent>0).length;
-  setMessage('Pedido importado e conciliado com a costura antiga: '+matched+' produto(s) já tinham envio registrado. Esses envios foram preservados e considerados no histórico de corte. PDF não armazenado.');
+  setMessage('Pedido importado. Todos os produtos foram cadastrados como CORTADOS. O PDF não foi armazenado.');
   setBusy(false);
  };
  const addOrder=async()=>{
