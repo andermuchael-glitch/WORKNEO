@@ -124,7 +124,8 @@ export default function OrdersCut({workspace,session,setMessage,reports=[]}){
  };
  const recordCut=async(item)=>{
   const value=Number(cutQty[item.id]||0);
-  const legacy=legacySewingFor(item.product_name,current?.order_number);\n  const already=Math.max(Number(item.legacy_cut_quantity||0),Math.min(Number(item.quantity),legacy.sent))+Number(item.cut_quantity||0);
+  const legacy=legacySewingFor(item.product_name,current?.order_number);
+  const already=Math.max(Number(item.legacy_cut_quantity||0),Math.min(Number(item.quantity),legacy.sent))+Number(item.cut_quantity||0);
   const remaining=Math.max(0,Number(item.quantity)-already);
   if(value<=0||value>remaining){setMessage('Informe uma quantidade maior que zero e até '+fmt(remaining)+'.');return}
   setBusy(true);
