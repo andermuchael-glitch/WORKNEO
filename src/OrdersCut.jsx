@@ -144,7 +144,7 @@ export default function OrdersCut({workspace,session,setMessage,reports=[]}){
   setSelected('');setCutQty(v=>{const next={...v};for(const item of current.workneo_order_items||[])delete next[item.id];return next});
   await load();setMessage('Pedido '+current.order_number+' e seus produtos foram excluídos.');setBusy(false);
  };
- const totals=useMemo(()=>orders.reduce((a,o)=>{for(const i of o.workneo_order_items||[]){a.items++;a.total+=Number(i.quantity);a.cut+=Number(i.legacy_cut_quantity||0)+Number(i.cut_quantity||0)}return a},{items:0,total:0,cut:0}),[orders]);
+ const totals=useMemo(()=>orders.reduce((a,o)=>{for(const i of o.workneo_order_items||[]){a.items++;a.total+=Number(i.quantity);a.cut+=Math.max(Number(i.legacy_cut_quantity||0),Math.min(Number(i.quantity),legacySewingFor(i.product_name,o.order_number).sent))+Number(i.cut_quantity||0)}return a},{items:0,total:0,cut:0}),[orders,reports]);
  return <main className="page">
   <section className="panel">
    <div className="section-head"><div><div className="eyebrow">📦 NOVO MÓDULO</div><h2>PEDIDOS E CORTE</h2><p>Cadastro estruturado separado das listas antigas. O registro de corte é feito somente quando a quantidade foi realmente cortada.</p></div></div>
