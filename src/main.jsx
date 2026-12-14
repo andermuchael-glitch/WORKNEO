@@ -160,10 +160,11 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
      const o=add(p.pedido,{cliente:p.cliente||'',tracking:p.tracking||''});
      o.pending+=p.pending;o.pendingItems.push(p);if(p.color)o.colors.add(p.color);
    }
+   for(const registered of registeredOrders||[]){const key=registered.order_number||'SEM PEDIDO';const o=add(key,{cliente:registered.customer||'',tracking:''});o.registered=true;}
    return [...map.values()].filter(o=>{
      // Mostrar somente pedidos com saldo real na costura ou itens ainda pendentes.
      // Pedidos totalmente retornados/baixados não devem ocupar a lista principal.
-     if(o.sewing<=0&&o.pending<=0)return false;
+     if(o.sewing<=0&&o.pending<=0&&!o.registered)return false;
      if(search){
        const hay=[o.pedido,o.cliente,o.tracking,...o.sentRows.map(r=>[r.product,r.listName,r.costureira].join(' ')),...o.pendingItems.map(r=>[r.product,r.color,r.listName].join(' '))].join(' ').toLowerCase();
        if(!hay.includes(search))return false;
@@ -172,7 +173,7 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
      if(showPending&&o.pending<=0)return false;
      return true;
    }).sort((a,b)=>String(a.pedido).localeCompare(String(b.pedido),undefined,{numeric:true}));
- },[baseRows,pendingItems,search,onlySewing,showPending]);
+ },[baseRows,pendingItems,search,onlySewing,showPending,registeredOrders]);
  const [expandedOrder,setExpandedOrder]=useState('');
  const [orderViewMode,setOrderViewMode]=useState('colors');
  const [trackingTab,setTrackingTab]=useState('pedidos');
@@ -321,7 +322,7 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
        return <article className={'order-card '+(open?'expanded':'')} key={order.pedido}>
          <button className="order-header" onClick={()=>setExpandedOrder(open?'':order.pedido)} aria-expanded={open}>
            <div className="order-main"><strong>{order.pedido==='SEM PEDIDO'?'Pedido sem número':'Pedido '+order.pedido}</strong>{order.cliente&&<span>{order.cliente}</span>}{order.tracking&&<small>🔗 {order.tracking}</small>}</div>
-           <div className="order-meta"><span className={'badge badge-'+status.toLowerCase().replace(/\s+/g,'-')}>{status==='NA COSTURA'?'✓ Na Costura':status==='PARCIAL'?'↗ Parcial — Costura + Pendente':status==='RETORNADO'?'↩ Retornado à Separação':'⚠ Pendente em Corte/Preparação'}</span><b>{fmt(order.sent+order.pending)} peças enviadas / pendentes</b><span className="chevron">{open?'▲':'▼'}</span></div>
+           <div className="order-meta"><span className={'badge badge-'+status.toLowerCase().replace(/\s+/g,'-')}>{status==='NA COSTURA'?'✓ Na Costura':status==='PARCIAL'?'↗ Parcial — Costura + Pendente':status==='RETORNADO'?'↩ Retornado à Separação':'⚠ Pendente em Corte/Preparação'}</span><b>{registered?registered.percent.toFixed(1).replace('.',',')+'% do pedido encaminhado':fmt(order.sent+order.pending)+' peças enviadas / pendentes'}</b><span className="chevron">{open?'▲':'▼'}</span></div>
          </button>
          {registered&&<div className="registered-order-progress" style={{padding:'10px 14px 13px',borderTop:'1px solid rgba(120,140,160,.22)'}}>
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><strong style={{fontSize:13}}>AVANÇO DO PEDIDO CADASTRADO</strong><b style={{fontSize:18,color:'#16a36a'}}>{registered.percent.toFixed(1).replace('.',',')}%</b></div>
