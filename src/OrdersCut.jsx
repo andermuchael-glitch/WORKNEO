@@ -115,6 +115,18 @@ export default function OrdersCut({workspace,session,setMessage}){
   if(error)setMessage(error.message);else{setCutQty(v=>({...v,[item.id]:''}));await load();setMessage('Corte concluído registrado: '+fmt(value)+' peça(s).')}
   setBusy(false);
  };
+ const deleteOrder=async()=>{
+  if(!current||!admin||busy)return;
+  const confirmed=window.confirm('Excluir definitivamente o pedido '+current.order_number+' e todos os produtos vinculados? Esta ação não pode ser desfeita.');
+  if(!confirmed)return;
+  setBusy(true);
+  const itemsResult=await supabase.from('workneo_order_items').delete().eq('order_id',current.id);
+  if(itemsResult.error){setMessage('Não foi possível excluir os produtos do pedido: '+itemsResult.error.message);setBusy(false);return}
+  const orderResult=await supabase.from('workneo_orders').delete().eq('id',current.id).eq('workspace_id',workspace.workspace_id);
+  if(orderResult.error){setMessage('Os produtos foram excluídos, mas o pedido não pôde ser removido: '+orderResult.error.message);setBusy(false);await load();return}
+  setSelected('');setCutQty(v=>{const next={...v};for(const item of current.workneo_order_items||[])delete next[item.id];return next});
+  await load();setMessage('Pedido '+current.order_number+' e seus produtos foram excluídos.');setBusy(false);
+ };
  const totals=useMemo(()=>orders.reduce((a,o)=>{for(const i of o.workneo_order_items||[]){a.items++;a.total+=Number(i.quantity);a.cut+=Number(i.legacy_cut_quantity||0)+Number(i.cut_quantity||0)}return a},{items:0,total:0,cut:0}),[orders]);
  return <main className="page">
   <section className="panel">
@@ -126,7 +138,7 @@ export default function OrdersCut({workspace,session,setMessage}){
   <section className="panel"><div className="section-head"><div><h2>📋 PEDIDOS CADASTRADOS</h2><p>Selecione um pedido para conferir produtos e andamento do corte.</p></div><button className="secondary-action" onClick={load}>↻ ATUALIZAR</button></div>
    {loading?<div className="empty">Carregando pedidos...</div>:orders.length===0?<div className="empty">Nenhum pedido cadastrado neste módulo.</div>:<div className="saved-list">{orders.map(o=><button key={o.id} className={'list-card '+(current?.id===o.id?'selected':'')} onClick={()=>setSelected(o.id)}><b>Pedido {o.order_number}</b><span>{o.customer_name||'Sem cliente'} · {(o.workneo_order_items||[]).length} produto(s)</span></button>)}</div>}
   </section>
-  {current&&<section className="panel"><div className="section-head"><div><div className="eyebrow">PEDIDO SELECIONADO</div><h2>Pedido {current.order_number}</h2><p>{current.customer_name||'Cliente não informado'}</p></div></div>
+  {current&&<section className="panel"><div className="section-head"><div><div className="eyebrow">PEDIDO SELECIONADO</div><h2>Pedido {current.order_number}</h2><p>{current.customer_name||'Cliente não informado'}</p></div>{admin&&<button className="secondary-action" disabled={busy} onClick={deleteOrder}>🗑 EXCLUIR PEDIDO</button>}</div>
    {admin&&<><h3>Adicionar produto</h3><div className="form-grid"><label>PRODUTO / CÓDIGO<select value={productCode} onChange={e=>{setProductCode(e.target.value);setProductName(CATALOG.find(x=>x[0]===e.target.value)?.[1]||'')}}><option value="">Selecione...</option>{CATALOG.map(([code,name])=><option key={code} value={code}>{code} · {name}</option>)}</select></label><label>NOME DO PRODUTO<input value={productName} onChange={e=>setProductName(e.target.value)} placeholder="Confirme o nome do produto"/></label>{sewing!=='no'&&<label>COR<select value={color} onChange={e=>setColor(e.target.value)}><option value="">Selecione...</option>{COLORS.map(c=><option key={c}>{c}</option>)}</select></label>}<label>QUANTIDADE<input type="number" min="0.01" step="0.01" value={qty} onChange={e=>setQty(e.target.value)}/></label><label>PRECISA DE COSTURA?<select value={sewing} onChange={e=>setSewing(e.target.value)}><option value="">Definir depois</option><option value="yes">Sim</option><option value="no">Não</option></select></label></div><button className="primary" disabled={busy} onClick={addItem}>＋ ADICIONAR PRODUTO</button></>}
    <div className="table-wrap" style={{marginTop:18}}><table><thead><tr><th>PRODUTO</th><th>COR</th><th>PEDIDO</th><th>CORTADO</th><th>FALTA</th><th>REGISTRAR CORTE REAL</th></tr></thead><tbody>{(current.workneo_order_items||[]).map(i=>{const done=Number(i.legacy_cut_quantity||0)+Number(i.cut_quantity||0),remaining=Math.max(0,Number(i.quantity)-done);return <tr key={i.id}><td><b>{i.product_name}</b><div className="hint">{i.product_code||'Sem código'} · {i.sewing_required===null?'Costura não definida':i.sewing_required?'Com costura':'Sem costura'}</div></td><td>{i.color||'—'}</td><td>{fmt(i.quantity)}</td><td>{fmt(done)}</td><td>{fmt(remaining)}</td><td><div style={{display:'flex',gap:6,minWidth:180}}><input aria-label="Quantidade cortada agora" type="number" min="0" max={remaining} value={cutQty[i.id]||''} disabled={!admin||remaining<=0} onChange={e=>setCutQty(v=>({...v,[i.id]:e.target.value}))}/><button className="primary" disabled={!admin||busy||remaining<=0} onClick={()=>recordCut(i)}>OK</button></div></td></tr>})}</tbody></table></div>
   </section>}
