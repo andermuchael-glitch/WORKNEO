@@ -77,7 +77,7 @@ export default function OrdersCut({workspace,session,setMessage,reports=[]}){
   setPdfBusy(false);
  };
  const legacyOrderHasProduction=(orderNumber)=>{
-  const key=value=>String(value??'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^A-Z0-9]/gi,'').toUpperCase();
+  const key=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9]/gi,'').toUpperCase();
   const target=key(orderNumber);
   if(!target)return false;
   return (reports||[]).some(report=>(report.items||[]).some(item=>key(item.pedido)===target&&Number(item.qty)>0));
@@ -116,8 +116,7 @@ export default function OrdersCut({workspace,session,setMessage,reports=[]}){
  };
  const recordCut=async(item)=>{
   const value=Number(cutQty[item.id]||0);
-  const legacy=legacySewingFor(item.product_name,current?.order_number);
-  const already=Math.max(Number(item.legacy_cut_quantity||0),Math.min(Number(item.quantity),legacy.sent))+Number(item.cut_quantity||0);
+  const already=legacyOrderHasProduction(current?.order_number)?Number(item.quantity):Number(item.legacy_cut_quantity||0)+Number(item.cut_quantity||0);
   const remaining=Math.max(0,Number(item.quantity)-already);
   if(value<=0||value>remaining){setMessage('Informe uma quantidade maior que zero e até '+fmt(remaining)+'.');return}
   setBusy(true);
