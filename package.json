@@ -18,7 +18,8 @@
     "@capacitor/filesystem": "^7.0.1",
     "@capacitor-community/file-opener": "^7.0.1",
     "html2pdf.js": "^0.10.1",
-    "@supabase/supabase-js": "^2.58.0"
+    "@supabase/supabase-js": "^2.58.0",
+    "pdfjs-dist": "^4.10.38"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",
