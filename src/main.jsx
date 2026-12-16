@@ -84,7 +84,7 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
     const productKey=normalizeProduct(item.product_name),requested=Math.max(0,n(item.quantity));
     const key=orderKey+'|'+productKey;
     const sentHistory=sewingByOrderProduct.get(key)||0;
-    const returned=Math.min(sentHistory,returnedByOrderProduct.get(key)||0);
+    const returned=Math.min(requested,sentHistory,returnedByOrderProduct.get(key)||0);
     const sent=Math.min(requested,sentHistory);
     const sewing=Math.max(0,Math.min(requested,sentHistory)-returned);
     const listed=listedByOrderProduct.get(key)||0;
