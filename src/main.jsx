@@ -57,20 +57,40 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
  const normalizeOrderProgress=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9]/gi,'').toUpperCase();
  const registeredProgress=useMemo(()=>{
   const byOrder=new Map();
+  const normalizeProduct=normalizeOrderProgress;
+  const sublimatedByOrderProduct=new Map();
+  const addSublimated=(orderNo,product,qty)=>{
+   const orderKey=normalizeOrderProgress(orderNo),productKey=normalizeProduct(product);
+   if(!orderKey||!productKey||!qty)return;
+   const key=orderKey+'|'+productKey;
+   sublimatedByOrderProduct.set(key,(sublimatedByOrderProduct.get(key)||0)+Math.max(0,n(qty)));
+  };
+  // Itens que já estão identificados na lista/etapa de sublimação.
+  for(const list of lists||[])for(const item of (list.items||[])){
+   if(item.sublimador)addSublimated(item.pedido,item.product,item.qty);
+  }
+  // Alguns fluxos registram o sublimador no próprio relatório.
+  for(const report of data?.reports||[])for(const item of (report.items||[])){
+   if(item.sublimador)addSublimated(item.pedido,item.product,item.qty);
+  }
   for(const order of registeredOrders||[]){
    const orderKey=normalizeOrderProgress(order.order_number);if(!orderKey)continue;
    const rows=(order.workneo_order_items||[]).map(item=>{
-    const productKey=normalizeOrderProgress(item.product_name),requested=Math.max(0,n(item.quantity));
-    const history=(data?.reports||[]).flatMap(report=>(report.items||[]).filter(entry=>normalizeOrderProgress(entry.pedido)===orderKey&&normalizeOrderProgress(entry.product)===productKey).map(entry=>n(entry.qty))).reduce((sum,qty)=>sum+qty,0);
-    const sent=Math.min(requested,history),cut=Math.min(requested,n(item.legacy_cut_quantity)+n(item.cut_quantity));
-    const advanced=item.sewing_required===false?cut:sent;
-    return {product:item.product_name,quantity:requested,advanced,percent:requested?advanced/requested*100:0};
+    const productKey=normalizeProduct(item.product_name),requested=Math.max(0,n(item.quantity));
+    const history=(data?.reports||[]).flatMap(report=>(report.items||[]).filter(entry=>normalizeOrderProgress(entry.pedido)===orderKey&&normalizeProduct(entry.product)===productKey).map(entry=>n(entry.qty))).reduce((sum,qty)=>sum+qty,0);
+    const sent=Math.min(requested,history);
+    const manualCut=Math.max(0,n(item.legacy_cut_quantity)+n(item.cut_quantity));
+    const cut=Math.min(requested,Math.max(manualCut,sent));
+    const explicitSublimated=Math.max(0,n(item.sublimated_quantity));
+    const listedSublimated=sublimatedByOrderProduct.get(orderKey+'|'+productKey)||0;
+    const sublimated=Math.min(cut,Math.max(explicitSublimated,listedSublimated));
+    return {product:item.product_name,code:item.product_code||'',color:item.color||'—',quantity:requested,cut,sublimated,pendingCut:Math.max(0,requested-cut),awaitingSublimation:Math.max(0,cut-sublimated),sent,percentCut:requested?cut/requested*100:0,percentSublimated:requested? sublimated/requested*100:0};
    });
-   const total=rows.reduce((sum,row)=>sum+row.quantity,0),advanced=rows.reduce((sum,row)=>sum+row.advanced,0);
-   byOrder.set(orderKey,{orderNumber:order.order_number,customer:order.customer||'',rows,total,advanced,percent:total?advanced/total*100:0});
+   const total=rows.reduce((sum,row)=>sum+row.quantity,0),cut=rows.reduce((sum,row)=>sum+row.cut,0),sublimated=rows.reduce((sum,row)=>sum+row.sublimated,0),pendingCut=rows.reduce((sum,row)=>sum+row.pendingCut,0),awaitingSublimation=rows.reduce((sum,row)=>sum+row.awaitingSublimation,0);
+   byOrder.set(orderKey,{orderNumber:order.order_number,customer:order.customer_name||order.customer||'',rows,total,cut,sublimated,pendingCut,awaitingSublimation,percentCut:total?cut/total*100:0,percentSublimated:total?sublimated/total*100:0});
   }
   return byOrder;
- },[registeredOrders,data?.reports]);
+ },[registeredOrders,data?.reports,lists]);
  const search=String(filters.search||'').trim().toLowerCase();
  const onlySewing=Boolean(filters.onlySewing),showPending=Boolean(filters.showPending);
  const products=useMemo(()=>[...new Set([...reports.flatMap(r=>(r.items||[]).map(i=>i.product).filter(Boolean)),...lists.flatMap(l=>(l.items||[]).map(i=>i.product).filter(Boolean))])].sort((a,b)=>a.localeCompare(b,'pt-BR',{sensitivity:'base'})),[reports,lists]);
@@ -166,11 +186,12 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
      // Pedidos totalmente retornados/baixados não devem ocupar a lista principal.
      if(o.sewing<=0&&o.pending<=0&&!o.registered)return false;
      if(search){
-       const hay=[o.pedido,o.cliente,o.tracking,...o.sentRows.map(r=>[r.product,r.listName,r.costureira].join(' ')),...o.pendingItems.map(r=>[r.product,r.color,r.listName].join(' '))].join(' ').toLowerCase();
+       const hay=[o.pedido,o.cliente,o.tracking,...o.sentRows.map(r=>[r.product,r.listName,r.costureira].join(' ')),...o.pendingItems.map(r=>[r.product,r.color,r.listName].join(' ')),...(registeredProgress.get(normalizeOrderProgress(o.pedido))?.rows||[]).map(r=>[r.product,r.code,r.color].join(' '))].join(' ').toLowerCase();
        if(!hay.includes(search))return false;
      }
      if(onlySewing&&o.sewing<=0)return false;
-     if(showPending&&o.pending<=0)return false;
+     const registered=registeredProgress.get(normalizeOrderProgress(o.pedido));
+     if(showPending&&o.pending<=0&&!(registered&&(registered.pendingCut>0||registered.awaitingSublimation>0)))return false;
      return true;
    }).sort((a,b)=>String(a.pedido).localeCompare(String(b.pedido),undefined,{numeric:true}));
  },[baseRows,pendingItems,search,onlySewing,showPending,registeredOrders]);
@@ -327,9 +348,15 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
          {registered&&<div className="registered-order-progress" style={{padding:'10px 14px 13px',borderTop:'1px solid rgba(120,140,160,.22)'}}>
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><strong style={{fontSize:13}}>AVANÇO DO PEDIDO CADASTRADO</strong><b style={{fontSize:18,color:'#16a36a'}}>{registered.percent.toFixed(1).replace('.',',')}%</b></div>
           <div style={{height:8,background:'#334155',borderRadius:20,overflow:'hidden',margin:'7px 0'}}><div style={{height:'100%',width:registered.percent+'%',background:'#16a36a',borderRadius:20}}/></div>
-          <small>{fmt(registered.advanced)} de {fmt(registered.total)} peças encaminhadas · {registered.customer||'Cliente não informado'}</small>
+          <small>{fmt(registered.cut)} de {fmt(registered.total)} peças cortadas · {fmt(registered.sublimated)} sublimadas · {registered.customer||'Cliente não informado'}</small>
+          <div className="detail-grid" style={{marginTop:10}}>
+           <div><span>AGUARDANDO CORTE</span><b>{fmt(registered.pendingCut)}</b></div>
+           <div><span>CORTADO · AGUARDANDO SUBLIMAÇÃO</span><b>{fmt(registered.awaitingSublimation)}</b></div>
+           <div><span>SUBLIMADO</span><b>{fmt(registered.sublimated)}</b></div>
+          </div>
          </div>}
          {open&&<div className="order-details">
+           {registered&&<div className="detail-block"><h3>📋 Corte e sublimação do pedido cadastrado</h3><div className="table-wrap compact"><table><thead><tr><th>PRODUTO</th><th>PEDIDO</th><th>CORTADO</th><th>AGUARDANDO CORTE</th><th>AGUARDANDO SUBLIMAÇÃO</th><th>SUBLIMADO</th><th>STATUS</th></tr></thead><tbody>{registered.rows.map((r,i)=><tr key={r.product+'-'+i}><td><b>{r.product}</b><small>{r.code}{r.color!=='—'?' · '+r.color:''}</small></td><td>{fmt(r.quantity)}</td><td>{fmt(r.cut)}</td><td>{fmt(r.pendingCut)}</td><td>{fmt(r.awaitingSublimation)}</td><td>{fmt(r.sublimated)}</td><td>{r.pendingCut>0?'AGUARDANDO CORTE':r.awaitingSublimation>0?'AGUARDANDO SUBLIMAÇÃO':'SUBLIMADO'}</td></tr>)}</tbody></table></div></div>}
            <div className="order-view-switch" role="group" aria-label="Modo de visualização do pedido"><button type="button" className={orderViewMode==='totals'?'active':''} onClick={()=>setOrderViewMode('totals')}>🔢 TOTAL DE PEÇAS</button><button type="button" className={orderViewMode==='colors'?'active':''} onClick={()=>setOrderViewMode('colors')}>🎨 VER POR COR</button></div>
            <div className="detail-grid"><div><span>TOTAL ENVIADO À COSTURA</span><b>{fmt(order.sent)}</b></div><div><span>AINDA NA COSTURA</span><b>{fmt(order.sewing)}</b></div><div><span>RETORNOU</span><b>{fmt(order.returned)}</b></div><div><span>PENDENTE DE ENVIO</span><b>{fmt(order.pending)}</b></div>{orderViewMode==='colors'&&<div><span>CORES</span><b>{[...order.colors].join(', ')||'—'}</b></div>}</div>
            {orderViewMode==='totals'?<div className="detail-block"><h3>📦 Produtos consolidados — sem separar por cor</h3><div className="table-wrap compact"><table><thead><tr><th>PRODUTO</th><th>ENVIADO À COSTURA</th><th>RETORNOU</th><th>AINDA NA COSTURA</th><th>PENDENTE DE ENVIO</th><th>TOTAL DO PEDIDO</th></tr></thead><tbody>{productTotals.map((r,i)=><tr key={r.product+'-'+i}><td><b>{r.product}</b></td><td>{fmt(r.sent)}</td><td>{fmt(r.returned)}</td><td><b>{fmt(r.sewing)}</b></td><td>{fmt(r.pending)}</td><td><b>{fmt(r.sent+r.pending)}</b></td></tr>)}</tbody></table></div></div>:order.sentRows.length>0&&<div className="detail-block"><h3>✓ Enviado para Costura — detalhado por cor</h3><div className="table-wrap compact"><table><thead><tr><th>PRODUTO</th><th>ENVIADO</th><th>RETORNOU</th><th>NA COSTURA</th><th>COR</th><th>COSTUREIRA</th><th>DATA</th></tr></thead><tbody>{order.sentRows.map((r,i)=><tr key={i}><td>{r.product}</td><td>{fmt(r.qty)}</td><td>{fmt(r.returnedQty)}</td><td><b>{fmt(r.sewingQty)}</b></td><td>{r.color||'—'}</td><td>{r.costureira||'—'}</td><td>{fmtDate(r.date)}</td></tr>)}</tbody></table></div></div>}
