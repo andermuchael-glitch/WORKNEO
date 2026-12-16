@@ -58,21 +58,22 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
  const registeredProgress=useMemo(()=>{
   const byOrder=new Map();
   const normalizeProduct=normalizeOrderProgress;
-  const sublimatedByOrderProduct=new Map();
-  const addSublimated=(orderNo,product,qty)=>{
+  const listSublimatedByOrderProduct=new Map(),reportSublimatedByOrderProduct=new Map();
+  const addSublimated=(target,orderNo,product,qty)=>{
    const orderKey=normalizeOrderProgress(orderNo),productKey=normalizeProduct(product);
    if(!orderKey||!productKey||!qty)return;
    const key=orderKey+'|'+productKey;
-   sublimatedByOrderProduct.set(key,(sublimatedByOrderProduct.get(key)||0)+Math.max(0,n(qty)));
+   target.set(key,(target.get(key)||0)+Math.max(0,n(qty)));
   };
-  // Itens que já estão identificados na lista/etapa de sublimação.
+  // Listas e relatórios são fontes alternativas do registro de sublimação.
+  // Usamos o maior total entre as fontes para não contar a mesma peça duas vezes.
   for(const list of lists||[])for(const item of (list.items||[])){
-   if(item.sublimador)addSublimated(item.pedido,item.product,item.qty);
+   if(item.sublimador)addSublimated(listSublimatedByOrderProduct,item.pedido,item.product,item.qty);
   }
-  // Alguns fluxos registram o sublimador no próprio relatório.
   for(const report of data?.reports||[])for(const item of (report.items||[])){
-   if(item.sublimador)addSublimated(item.pedido,item.product,item.qty);
+   if(item.sublimador)addSublimated(reportSublimatedByOrderProduct,item.pedido,item.product,item.qty);
   }
+  const sublimatedByOrderProduct=new Map([...new Set([...listSublimatedByOrderProduct.keys(),...reportSublimatedByOrderProduct.keys()])].map(key=>[key,Math.max(listSublimatedByOrderProduct.get(key)||0,reportSublimatedByOrderProduct.get(key)||0)]));
   for(const order of registeredOrders||[]){
    const orderKey=normalizeOrderProgress(order.order_number);if(!orderKey)continue;
    const rows=(order.workneo_order_items||[]).map(item=>{
@@ -194,7 +195,7 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
      if(showPending&&o.pending<=0&&!(registered&&(registered.pendingCut>0||registered.awaitingSublimation>0)))return false;
      return true;
    }).sort((a,b)=>String(a.pedido).localeCompare(String(b.pedido),undefined,{numeric:true}));
- },[baseRows,pendingItems,search,onlySewing,showPending,registeredOrders]);
+ },[baseRows,pendingItems,search,onlySewing,showPending,registeredOrders,registeredProgress]);
  const [expandedOrder,setExpandedOrder]=useState('');
  const [orderViewMode,setOrderViewMode]=useState('colors');
  const [trackingTab,setTrackingTab]=useState('pedidos');
@@ -343,11 +344,11 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
        return <article className={'order-card '+(open?'expanded':'')} key={order.pedido}>
          <button className="order-header" onClick={()=>setExpandedOrder(open?'':order.pedido)} aria-expanded={open}>
            <div className="order-main"><strong>{order.pedido==='SEM PEDIDO'?'Pedido sem número':'Pedido '+order.pedido}</strong>{order.cliente&&<span>{order.cliente}</span>}{order.tracking&&<small>🔗 {order.tracking}</small>}</div>
-           <div className="order-meta"><span className={'badge badge-'+status.toLowerCase().replace(/\s+/g,'-')}>{status==='NA COSTURA'?'✓ Na Costura':status==='PARCIAL'?'↗ Parcial — Costura + Pendente':status==='RETORNADO'?'↩ Retornado à Separação':'⚠ Pendente em Corte/Preparação'}</span><b>{registered?registered.percent.toFixed(1).replace('.',',')+'% do pedido encaminhado':fmt(order.sent+order.pending)+' peças enviadas / pendentes'}</b><span className="chevron">{open?'▲':'▼'}</span></div>
+           <div className="order-meta"><span className={'badge badge-'+status.toLowerCase().replace(/\s+/g,'-')}>{status==='NA COSTURA'?'✓ Na Costura':status==='PARCIAL'?'↗ Parcial — Costura + Pendente':status==='RETORNADO'?'↩ Retornado à Separação':'⚠ Pendente em Corte/Preparação'}</span><b>{registered?registered.percentCut.toFixed(1).replace('.',',')+'% do pedido encaminhado':fmt(order.sent+order.pending)+' peças enviadas / pendentes'}</b><span className="chevron">{open?'▲':'▼'}</span></div>
          </button>
          {registered&&<div className="registered-order-progress" style={{padding:'10px 14px 13px',borderTop:'1px solid rgba(120,140,160,.22)'}}>
-          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><strong style={{fontSize:13}}>AVANÇO DO PEDIDO CADASTRADO</strong><b style={{fontSize:18,color:'#16a36a'}}>{registered.percent.toFixed(1).replace('.',',')}%</b></div>
-          <div style={{height:8,background:'#334155',borderRadius:20,overflow:'hidden',margin:'7px 0'}}><div style={{height:'100%',width:registered.percent+'%',background:'#16a36a',borderRadius:20}}/></div>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><strong style={{fontSize:13}}>AVANÇO DO PEDIDO CADASTRADO</strong><b style={{fontSize:18,color:'#16a36a'}}>{registered.percentCut.toFixed(1).replace('.',',')}%</b></div>
+          <div style={{height:8,background:'#334155',borderRadius:20,overflow:'hidden',margin:'7px 0'}}><div style={{height:'100%',width:registered.percentCut+'%',background:'#16a36a',borderRadius:20}}/></div>
           <small>{fmt(registered.cut)} de {fmt(registered.total)} peças cortadas · {fmt(registered.sublimated)} sublimadas · {registered.customer||'Cliente não informado'}</small>
           <div className="detail-grid" style={{marginTop:10}}>
            <div><span>AGUARDANDO CORTE</span><b>{fmt(registered.pendingCut)}</b></div>
