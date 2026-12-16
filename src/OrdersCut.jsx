@@ -44,7 +44,7 @@ export default function OrdersCut({workspace,session,setMessage,reports=[]}){
  const [productCode,setProductCode]=useState(''),[productName,setProductName]=useState(''),[color,setColor]=useState(''),[qty,setQty]=useState(''),[sewing,setSewing]=useState('');
  const [selected,setSelected]=useState(''),[busy,setBusy]=useState(false),[cutQty,setCutQty]=useState({});
  const [pdfFile,setPdfFile]=useState(null),[pdfText,setPdfText]=useState(''),[pdfOrderNo,setPdfOrderNo]=useState(''),[pdfCustomer,setPdfCustomer]=useState(''),[pdfBusy,setPdfBusy]=useState(false),[pdfItems,setPdfItems]=useState([]);
- const admin=workspace?.role==='admin';
+ const admin=['admin','administrator','administrador','owner'].includes(String(workspace?.role||'').trim().toLowerCase());
  const load=useCallback(async()=>{
   if(!workspace?.workspace_id||!supabase){setLoading(false);return}
   setLoading(true);
