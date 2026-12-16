@@ -268,7 +268,7 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
    const sentTotal=[...sentByProduct.values()].reduce((sum,qty)=>sum+qty,0);
    return {daily,products,period:products.map(product=>({product,qty:period.get(product)||0,pending:pendingByProduct.get(product)||0,sent:sentByProduct.get(product)||0})),total:pendingTotal+sentTotal,pendingTotal,sentTotal};
  },[lists,reports,filters.startDate,filters.endDate,filters.costureira,filters.listId,filters.product,filters.sublimador]);
- const statusFor=o=>o.sewing>0?(o.pending>0?'PARCIAL':'NA COSTURA'):(o.pending>0?'PENDENTE':'RETORNADO');
+ const statusFor=o=>{const registered=registeredProgress.get(normalizeOrderProgress(o.pedido));if(registered?.pendingCut>0)return'AGUARDANDO CORTE';if(registered?.awaitingSublimation>0)return'AGUARDANDO SUBLIMAÇÃO';if(registered&&registered.total>0&&registered.sublimated>=registered.total)return'SUBLIMADO';return o.sewing>0?(o.pending>0?'PARCIAL':'NA COSTURA'):(o.pending>0?'PENDENTE':'RETORNADO')};
  const setFilter=(patch)=>setFilters({...filters,...patch});
  const resetFilters=()=>setFilters({startDate:'',endDate:'',costureira:share.share_type==='seamstress'?(share.costureira||''):'',product:'',sublimador:'',listId:share.share_type==='list'?(share.list_id||''):'',search:'',onlySewing:false});
  const scrollTo=id=>document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'});
@@ -344,7 +344,7 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
        return <article className={'order-card '+(open?'expanded':'')} key={order.pedido}>
          <button className="order-header" onClick={()=>setExpandedOrder(open?'':order.pedido)} aria-expanded={open}>
            <div className="order-main"><strong>{order.pedido==='SEM PEDIDO'?'Pedido sem número':'Pedido '+order.pedido}</strong>{order.cliente&&<span>{order.cliente}</span>}{order.tracking&&<small>🔗 {order.tracking}</small>}</div>
-           <div className="order-meta"><span className={'badge badge-'+status.toLowerCase().replace(/\s+/g,'-')}>{status==='NA COSTURA'?'✓ Na Costura':status==='PARCIAL'?'↗ Parcial — Costura + Pendente':status==='RETORNADO'?'↩ Retornado à Separação':'⚠ Pendente em Corte/Preparação'}</span><b>{registered?registered.percentCut.toFixed(1).replace('.',',')+'% cortado':fmt(order.sent+order.pending)+' peças enviadas / pendentes'}</b><span className="chevron">{open?'▲':'▼'}</span></div>
+           <div className="order-meta"><span className={'badge badge-'+status.toLowerCase().replace(/\s+/g,'-')}>{status==='NA COSTURA'?'✓ Na Costura':status==='PARCIAL'?'↗ Parcial — Costura + Pendente':status==='RETORNADO'?'↩ Retornado à Separação':status==='AGUARDANDO CORTE'?'⚠ Aguardando Corte':status==='AGUARDANDO SUBLIMAÇÃO'?'◷ Aguardando Sublimação':status==='SUBLIMADO'?'✓ Sublimado':'⚠ Pendente em Corte/Preparação'}</span><b>{registered?registered.percentCut.toFixed(1).replace('.',',')+'% cortado':fmt(order.sent+order.pending)+' peças enviadas / pendentes'}</b><span className="chevron">{open?'▲':'▼'}</span></div>
          </button>
          {registered&&<div className="registered-order-progress" style={{padding:'10px 14px 13px',borderTop:'1px solid rgba(120,140,160,.22)'}}>
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><strong style={{fontSize:13}}>ANDAMENTO DO CORTE E DA SUBLIMAÇÃO</strong><b style={{fontSize:18,color:'#16a36a'}}>{registered.percentCut.toFixed(1).replace('.',',')}%</b></div>
