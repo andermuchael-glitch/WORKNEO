@@ -344,11 +344,14 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
        return <article className={'order-card '+(open?'expanded':'')} key={order.pedido}>
          <button className="order-header" onClick={()=>setExpandedOrder(open?'':order.pedido)} aria-expanded={open}>
            <div className="order-main"><strong>{order.pedido==='SEM PEDIDO'?'Pedido sem número':'Pedido '+order.pedido}</strong>{order.cliente&&<span>{order.cliente}</span>}{order.tracking&&<small>🔗 {order.tracking}</small>}</div>
-           <div className="order-meta"><span className={'badge badge-'+status.toLowerCase().replace(/\s+/g,'-')}>{status==='NA COSTURA'?'✓ Na Costura':status==='PARCIAL'?'↗ Parcial — Costura + Pendente':status==='RETORNADO'?'↩ Retornado à Separação':'⚠ Pendente em Corte/Preparação'}</span><b>{registered?registered.percentCut.toFixed(1).replace('.',',')+'% do pedido encaminhado':fmt(order.sent+order.pending)+' peças enviadas / pendentes'}</b><span className="chevron">{open?'▲':'▼'}</span></div>
+           <div className="order-meta"><span className={'badge badge-'+status.toLowerCase().replace(/\s+/g,'-')}>{status==='NA COSTURA'?'✓ Na Costura':status==='PARCIAL'?'↗ Parcial — Costura + Pendente':status==='RETORNADO'?'↩ Retornado à Separação':'⚠ Pendente em Corte/Preparação'}</span><b>{registered?registered.percentCut.toFixed(1).replace('.',',')+'% cortado':fmt(order.sent+order.pending)+' peças enviadas / pendentes'}</b><span className="chevron">{open?'▲':'▼'}</span></div>
          </button>
          {registered&&<div className="registered-order-progress" style={{padding:'10px 14px 13px',borderTop:'1px solid rgba(120,140,160,.22)'}}>
-          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><strong style={{fontSize:13}}>AVANÇO DO PEDIDO CADASTRADO</strong><b style={{fontSize:18,color:'#16a36a'}}>{registered.percentCut.toFixed(1).replace('.',',')}%</b></div>
-          <div style={{height:8,background:'#334155',borderRadius:20,overflow:'hidden',margin:'7px 0'}}><div style={{height:'100%',width:registered.percentCut+'%',background:'#16a36a',borderRadius:20}}/></div>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><strong style={{fontSize:13}}>ANDAMENTO DO CORTE E DA SUBLIMAÇÃO</strong><b style={{fontSize:18,color:'#16a36a'}}>{registered.percentCut.toFixed(1).replace('.',',')}%</b></div>
+          <div style={{fontSize:12,fontWeight:700,marginTop:8}}>CORTE · {registered.percentCut.toFixed(1).replace('.',',')}%</div>
+          <div style={{height:8,background:'#334155',borderRadius:20,overflow:'hidden',margin:'5px 0 9px'}}><div style={{height:'100%',width:registered.percentCut+'%',background:'#0d9488',borderRadius:20}}/></div>
+          <div style={{fontSize:12,fontWeight:700}}>SUBLIMAÇÃO · {registered.percentSublimated.toFixed(1).replace('.',',')}%</div>
+          <div style={{height:8,background:'#334155',borderRadius:20,overflow:'hidden',margin:'5px 0 7px'}}><div style={{height:'100%',width:registered.percentSublimated+'%',background:'#16a36a',borderRadius:20}}/></div>
           <small>{fmt(registered.cut)} de {fmt(registered.total)} peças cortadas · {fmt(registered.sublimated)} sublimadas · {registered.customer||'Cliente não informado'}</small>
           <div className="detail-grid" style={{marginTop:10}}>
            <div><span>AGUARDANDO CORTE</span><b>{fmt(registered.pendingCut)}</b></div>
