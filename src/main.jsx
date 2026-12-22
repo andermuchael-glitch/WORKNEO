@@ -610,7 +610,7 @@ useEffect(()=>{
   if(!workspace?.workspace_id||!cloudReadyRef.current||!isSupabaseConfigured)return;
   if(skipNextSyncRef.current){
     skipNextSyncRef.current=false;
-    return;
+    if(localMutationVersionRef.current===lastSyncedLocalVersionRef.current)return;
   }
   clearTimeout(syncTimerRef.current);
   setSyncStatus('salvando...');
