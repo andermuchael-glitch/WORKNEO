@@ -1,0 +1,131 @@
+-- WORKNEO · sincronização segura para vários dispositivos
+-- Execute este arquivo UMA vez no Supabase SQL Editor.
+-- Não apaga nem recria listas, relatórios ou pedidos existentes.
+
+create or replace function public.save_workneo_workspace_data_safe(
+  p_workspace_id uuid,
+  p_expected_updated_at timestamptz,
+  p_base_lists jsonb,
+  p_base_reports jsonb,
+  p_lists jsonb,
+  p_reports jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path=''
+as $$
+declare
+  v_user uuid := (select auth.uid());
+  v_owner uuid;
+  v_role text;
+  v_old public.workneo_data;
+  v_exists boolean := false;
+  v_updated timestamptz := clock_timestamp();
+begin
+  if v_user is null then raise exception 'Não autenticado'; end if;
+  if jsonb_typeof(p_lists)<>'array' or jsonb_typeof(p_reports)<>'array'
+     or jsonb_typeof(p_base_lists)<>'array' or jsonb_typeof(p_base_reports)<>'array' then
+    raise exception 'Dados inválidos para sincronização';
+  end if;
+
+  -- Serializa as gravações da equipe, inclusive quando dois aparelhos salvam juntos.
+  perform 1 from public.workneo_workspaces where id=p_workspace_id for update;
+
+  select w.owner_user_id,m.role into v_owner,v_role
+  from public.workneo_workspaces w
+  join public.workneo_workspace_members m
+    on m.workspace_id=w.id and m.user_id=v_user and m.active
+  where w.id=p_workspace_id;
+
+  if v_owner is null then raise exception 'Sem acesso à equipe'; end if;
+
+  select * into v_old from public.workneo_data where user_id=v_owner for update;
+  v_exists := found;
+
+  -- Compare-and-swap: se outro aparelho gravou antes, devolve a versão atual
+  -- para o cliente mesclar as alterações por ID e tentar novamente.
+  if (v_exists and p_expected_updated_at is distinct from v_old.updated_at)
+     or (not v_exists and p_expected_updated_at is not null) then
+    return jsonb_build_object(
+      'conflict',true,
+      'current',jsonb_build_object(
+        'workspace_id',p_workspace_id,
+        'user_id',v_owner,
+        'lists',case when v_exists then coalesce(v_old.lists,'[]'::jsonb) else '[]'::jsonb end,
+        'reports',case when v_exists then coalesce(v_old.reports,'[]'::jsonb) else '[]'::jsonb end,
+        'updated_at',case when v_exists then v_old.updated_at else null end
+      )
+    );
+  end if;
+
+  -- Colaboradores podem criar/editar, mas não excluir listas, itens ou relatórios.
+  if v_role<>'admin' and v_exists then
+    if exists (
+      select 1 from jsonb_array_elements(coalesce(v_old.lists,'[]'::jsonb)) old_list
+      where not exists (
+        select 1 from jsonb_array_elements(p_lists) new_list
+        where new_list->>'id'=old_list->>'id'
+      )
+    ) then raise exception 'Somente o administrador pode excluir listas.'; end if;
+
+    if exists (
+      select 1 from jsonb_array_elements(coalesce(v_old.reports,'[]'::jsonb)) old_report
+      where not exists (
+        select 1 from jsonb_array_elements(p_reports) new_report
+        where new_report->>'id'=old_report->>'id'
+      )
+    ) then raise exception 'Somente o administrador pode excluir relatórios.'; end if;
+
+    if exists (
+      select 1
+      from jsonb_array_elements(coalesce(v_old.lists,'[]'::jsonb)) old_list,
+           jsonb_array_elements(coalesce(old_list->'items','[]'::jsonb)) old_item
+      where not exists (
+        select 1
+        from jsonb_array_elements(p_lists) new_list,
+             jsonb_array_elements(coalesce(new_list->'items','[]'::jsonb)) new_item
+        where new_list->>'id'=old_list->>'id'
+          and new_item->>'id'=old_item->>'id'
+      )
+    ) then raise exception 'Somente o administrador pode excluir itens da lista.'; end if;
+  end if;
+
+  insert into public.workneo_data(user_id,lists,reports,updated_at)
+  values(v_owner,p_lists,p_reports,v_updated)
+  on conflict (user_id) do update
+  set lists=excluded.lists,reports=excluded.reports,updated_at=excluded.updated_at;
+
+  return jsonb_build_object(
+    'conflict',false,
+    'workspace_id',p_workspace_id,
+    'user_id',v_owner,
+    'lists',p_lists,
+    'reports',p_reports,
+    'updated_at',v_updated
+  );
+end;
+$$;
+
+revoke all on function public.save_workneo_workspace_data_safe(uuid,timestamptz,jsonb,jsonb,jsonb,jsonb) from public;
+grant execute on function public.save_workneo_workspace_data_safe(uuid,timestamptz,jsonb,jsonb,jsonb,jsonb) to authenticated;
+
+-- Bloqueia versões antigas do aplicativo que ainda fazem substituição integral sem
+-- controle de versão. Isso impede que um aparelho desatualizado sobrescreva a equipe.
+create or replace function public.save_workneo_workspace_data(
+  p_workspace_id uuid,
+  p_lists jsonb,
+  p_reports jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path=''
+as $$
+begin
+  raise exception 'Esta versão do WORKNEO não pode mais gravar com segurança. Atualize o aplicativo para continuar sincronizando.';
+end;
+$$;
+
+revoke all on function public.save_workneo_workspace_data(uuid,jsonb,jsonb) from public;
+grant execute on function public.save_workneo_workspace_data(uuid,jsonb,jsonb) to authenticated;
