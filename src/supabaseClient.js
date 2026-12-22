@@ -144,7 +144,7 @@ export async function saveWorkspaceData(workspaceId,lists,reports,base={}){
   let expected=base.updated_at||null;
   let baseLists=Array.isArray(base.lists)?base.lists:[];
   let baseReports=Array.isArray(base.reports)?base.reports:[];
-  let desiredLists=lists,desiredReports=reports;
+  let desiredLists=lists,desiredReports=reports,conflictsResolved=false;
   for(let attempt=0;attempt<6;attempt++){
     const {data,error}=await supabase.rpc('save_workneo_workspace_data_safe',{
       p_workspace_id:workspaceId,
@@ -155,7 +155,8 @@ export async function saveWorkspaceData(workspaceId,lists,reports,base={}){
       p_reports:desiredReports
     });
     if(error)throw error;
-    if(!data?.conflict)return data;
+    if(!data?.conflict)return {...data,conflictsResolved};
+    conflictsResolved=true;
     const current=data.current||{};
     const merged=mergeWorkspaceSnapshots(
       baseLists,baseReports,desiredLists,desiredReports,
