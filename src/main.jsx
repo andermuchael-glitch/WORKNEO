@@ -433,6 +433,8 @@ const[selectedListId,setSelectedListId]=useState(()=>readQuickLaunchPrefs().list
 const[reportListId,setReportListId]=useState(''),[costureira,setCostureira]=useState(''),[reportDate,setReportDate]=useState(today()),[sendQty,setSendQty]=useState({}),[message,setMessage]=useState('');
 const[reportItemFilters,setReportItemFilters]=useState({product:'',color:'',pedido:''});
 const currentList=lists.find(x=>x.id===selectedListId)||null,reportList=lists.find(x=>x.id===reportListId)||null;
+const latestLocalDataRef=useRef({lists,reports});
+latestLocalDataRef.current={lists,reports};
 const saveLists=v=>{localMutationVersionRef.current++;setLists(v);write(LISTS_KEY,v)},saveReports=v=>{localMutationVersionRef.current++;setReports(v);write(REPORTS_KEY,v)};
 const[projectSearch,setProjectSearch]=useState(''),[editingItemId,setEditingItemId]=useState(''),[editingItemDraft,setEditingItemDraft]=useState({color:'',qty:'',pedido:'',listId:''});
 const projectQuery=norm(projectSearch);
@@ -568,7 +570,8 @@ useEffect(()=>{
     let finalLists=cloudLists,finalReports=cloudReports;
     // Se houve lançamento local enquanto a primeira leitura carregava, mescla em vez de descartá-lo.
     if(localMutationVersionRef.current>lastSyncedLocalVersionRef.current){
-      const merged=mergeWorkspaceSnapshots([],[],lists,reports,cloudLists,cloudReports);
+      const latest=latestLocalDataRef.current;
+      const merged=mergeWorkspaceSnapshots([],[],latest.lists,latest.reports,cloudLists,cloudReports);
       finalLists=merged.lists;finalReports=merged.reports;
     }
     const hadLocalChanges=localMutationVersionRef.current>lastSyncedLocalVersionRef.current;
