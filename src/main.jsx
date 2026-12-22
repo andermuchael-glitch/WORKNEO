@@ -567,6 +567,8 @@ useEffect(()=>{
   if(!workspace?.workspace_id||!isSupabaseConfigured)return;
   let alive=true;
   cloudReadyRef.current=false;
+  localMutationVersionRef.current=0;
+  lastSyncedLocalVersionRef.current=0;
   setSyncStatus('sincronizando');
   loadWorkspaceData(workspace.workspace_id).then(data=>{
     if(!alive)return;
