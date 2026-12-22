@@ -649,27 +649,7 @@ useEffect(()=>{
     if(status==='SUBSCRIBED'&&syncStatus!=='salvando...'&&syncStatus!=='conciliando alterações...')setSyncStatus('sincronizado');
   });
 },[workspace?.owner_user_id]);
-useEffect(()=>{
-  if(!workspace?.workspace_id||!cloudReadyRef.current||!isSupabaseConfigured)return;
-  if(skipNextSyncRef.current){
-    skipNextSyncRef.current=false;
-    return;
-  }
-  clearTimeout(syncTimerRef.current);
-  setSyncStatus('salvando...');
-  syncTimerRef.current=setTimeout(async()=>{
-    try{
-      const saved=await saveWorkspaceData(workspace.workspace_id,lists,reports);
-      lastCloudUpdateRef.current=saved?.updated_at||'';
-      setSyncStatus('sincronizado');
-    }catch(error){
-      console.error(error);
-      setSyncStatus('offline');
-      setMessage(error?.message||'A alteração não pôde ser sincronizada.');
-    }
-  },650);
-  return()=>clearTimeout(syncTimerRef.current);
-},[lists,reports,workspace?.workspace_id]);
+
 
 useEffect(()=>{
   if(!workspace?.owner_user_id||!isSupabaseConfigured)return;
