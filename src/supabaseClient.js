@@ -90,13 +90,84 @@ export async function loadWorkspaceData(workspaceId){
   return data;
 }
 
-export async function saveWorkspaceData(workspaceId,lists,reports){
+const stableJson=value=>{
+  if(Array.isArray(value))return '['+value.map(stableJson).join(',')+']';
+  if(value&&typeof value==='object')return '{'+Object.keys(value).sort().map(key=>JSON.stringify(key)+':'+stableJson(value[key])).join(',')+'}';
+  return JSON.stringify(value);
+};
+const sameJson=(a,b)=>stableJson(a)===stableJson(b);
+const mergeById=(base=[],local=[],remote=[],nested=[])=>{
+  const bm=new Map((base||[]).filter(x=>x?.id!=null).map(x=>[String(x.id),x]));
+  const lm=new Map((local||[]).filter(x=>x?.id!=null).map(x=>[String(x.id),x]));
+  const rm=new Map((remote||[]).filter(x=>x?.id!=null).map(x=>[String(x.id),x]));
+  const ids=[...new Set([...bm.keys(),...lm.keys(),...rm.keys()])],out=[];
+  for(const id of ids){
+    const b=bm.get(id),l=lm.get(id),r=rm.get(id);
+    const lc=!sameJson(l,b),rc=!sameJson(r,b);
+    let value;
+    if(!lc)value=r;
+    else if(!rc)value=l;
+    else if(l==null&&r==null)value=undefined;
+    else if(l==null)value=r;
+    else if(r==null)value=l;
+    else value=mergeRecord(b||{},l,r,nested);
+    if(value!==undefined)out.push(value);
+  }
+  // Preservar elementos legados sem id, sem descartá-los.
+  const noIdLocal=(local||[]).filter(x=>x?.id==null),noIdRemote=(remote||[]).filter(x=>x?.id==null);
+  return [...out,...noIdRemote,...noIdLocal.filter(x=>!noIdRemote.some(y=>sameJson(x,y)))];
+};
+const mergeRecord=(base={},local={},remote={},nested=[])=>{
+  const out={...remote};
+  const keys=new Set([...Object.keys(base||{}),...Object.keys(local||{}),...Object.keys(remote||{})]);
+  for(const key of keys){
+    if(nested.includes(key)){
+      out[key]=mergeById(base?.[key]||[],local?.[key]||[],remote?.[key]||[],key==='items'?['items','returns']:[]);
+      continue;
+    }
+    const b=base?.[key],l=local?.[key],r=remote?.[key];
+    const lc=!sameJson(l,b),rc=!sameJson(r,b);
+    if(lc&&!rc){if(l===undefined)delete out[key];else out[key]=l;}
+    // Se ambos alteraram o mesmo campo, prevalece o valor do servidor.
+    // Isso evita que um dispositivo atrasado desfaça uma alteração mais recente.
+  }
+  return out;
+};
+export function mergeWorkspaceSnapshots(baseLists,baseReports,localLists,localReports,remoteLists,remoteReports){
+  return {
+    lists:mergeById(baseLists,localLists,remoteLists,['items']),
+    reports:mergeById(baseReports,localReports,remoteReports,['items','returns'])
+  };
+}
+export async function saveWorkspaceData(workspaceId,lists,reports,base={}){
   if(!supabase) throw new Error('Supabase não configurado.');
-  const {data,error}=await supabase.rpc('save_workneo_workspace_data',{
-    p_workspace_id:workspaceId,p_lists:lists,p_reports:reports
-  });
-  if(error) throw error;
-  return data;
+  let expected=base.updated_at||null;
+  let baseLists=Array.isArray(base.lists)?base.lists:[];
+  let baseReports=Array.isArray(base.reports)?base.reports:[];
+  let desiredLists=lists,desiredReports=reports;
+  for(let attempt=0;attempt<6;attempt++){
+    const {data,error}=await supabase.rpc('save_workneo_workspace_data_safe',{
+      p_workspace_id:workspaceId,
+      p_expected_updated_at:expected,
+      p_base_lists:baseLists,
+      p_base_reports:baseReports,
+      p_lists:desiredLists,
+      p_reports:desiredReports
+    });
+    if(error)throw error;
+    if(!data?.conflict)return data;
+    const current=data.current||{};
+    const merged=mergeWorkspaceSnapshots(
+      baseLists,baseReports,desiredLists,desiredReports,
+      current.lists||[],current.reports||[]
+    );
+    baseLists=current.lists||[];
+    baseReports=current.reports||[];
+    expected=current.updated_at||null;
+    desiredLists=merged.lists;
+    desiredReports=merged.reports;
+  }
+  throw new Error('Há lançamentos simultâneos em outros dispositivos. Seus dados locais foram preservados, mas a sincronização precisa ser repetida. Não feche esta tela.');
 }
 
 export async function listWorkspaceMembers(workspaceId){
