@@ -611,13 +611,20 @@ useEffect(()=>{
         baseWorkspaceDataRef.current={updated_at:saved?.updated_at||'',lists:saved?.lists||snapshotLists,reports:saved?.reports||snapshotReports};
         lastCloudUpdateRef.current=saved?.updated_at||'';
         lastSyncedLocalVersionRef.current=version;
+        const canonicalLists=saved?.lists||snapshotLists,canonicalReports=saved?.reports||snapshotReports;
         if(version===localMutationVersionRef.current){
-          const canonicalLists=saved?.lists||snapshotLists,canonicalReports=saved?.reports||snapshotReports;
           const listsChanged=JSON.stringify(canonicalLists)!==JSON.stringify(snapshotLists);
           const reportsChanged=JSON.stringify(canonicalReports)!==JSON.stringify(snapshotReports);
           if(listsChanged||reportsChanged)skipNextSyncRef.current=true;
           if(listsChanged){setLists(canonicalLists);write(LISTS_KEY,canonicalLists)}
           if(reportsChanged){setReports(canonicalReports);write(REPORTS_KEY,canonicalReports)}
+        }else{
+          // Uma nova ação aconteceu enquanto o salvamento estava em andamento.
+          // Reaplica essa ação sobre o snapshot já conciliado, sem perder dados remotos.
+          const latest=latestLocalDataRef.current;
+          const mergedAfterSave=mergeWorkspaceSnapshots(snapshotLists,snapshotReports,latest.lists,latest.reports,canonicalLists,canonicalReports);
+          setLists(mergedAfterSave.lists);write(LISTS_KEY,mergedAfterSave.lists);
+          setReports(mergedAfterSave.reports);write(REPORTS_KEY,mergedAfterSave.reports);
         }
         setSyncStatus(version===localMutationVersionRef.current?'sincronizado':'salvando...');
         if(saved?.conflictsResolved)setMessage('Conflito conciliado: os lançamentos feitos nos outros dispositivos foram preservados.');
