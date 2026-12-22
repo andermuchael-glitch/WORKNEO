@@ -6,7 +6,7 @@ import{FileOpener}from'@capacitor-community/file-opener';
 import html2pdf from'html2pdf.js';
 import{MATERIAL_RULES}from'./materialRules.js';
 import OrdersCut from './OrdersCut.jsx';
-import{isSupabaseConfigured,supabase,loadCloudData,saveCloudData,subscribeToCloud,AUTH_REDIRECT_URL,ensureWorkspace,loadWorkspaceData,saveWorkspaceData,listWorkspaceMembers,addWorkspaceMember,setWorkspaceMemberRole,removeWorkspaceMember,subscribeToWorkspaceData}from'./supabaseClient.js';
+import{isSupabaseConfigured,supabase,loadCloudData,saveCloudData,subscribeToCloud,AUTH_REDIRECT_URL,ensureWorkspace,loadWorkspaceData,saveWorkspaceData,mergeWorkspaceSnapshots,listWorkspaceMembers,addWorkspaceMember,setWorkspaceMemberRole,removeWorkspaceMember,subscribeToWorkspaceData}from'./supabaseClient.js';
 import{createProductionShare,listProductionShares,revokeProductionShare,loadPublicProductionShare,loadPublicProductionShareVersion,filterProductionRows}from'./productionShare.js';
 import'./styles.css';
 
@@ -428,12 +428,12 @@ const shareToken=useMemo(()=>new URLSearchParams(window.location.search).get('ac
 const[publicShare,setPublicShare]=useState(null),[publicShareLoading,setPublicShareLoading]=useState(Boolean(shareToken)),[publicShareError,setPublicShareError]=useState('');
 const[publicFilters,setPublicFilters]=useState({startDate:'',endDate:'',costureira:'',product:'',sublimador:'',listId:''});const[trackingFilters,setTrackingFilters]=useState({startDate:'',endDate:'',costureira:'',product:'',sublimador:'',listId:'',search:'',onlySewing:false,showPending:false});
 const[shareType,setShareType]=useState('general'),[shareListId,setShareListId]=useState(''),[shareCostureira,setShareCostureira]=useState(''),[shareStartDate,setShareStartDate]=useState(''),[shareEndDate,setShareEndDate]=useState(''),[shareLinks,setShareLinks]=useState([]),[shareBusy,setShareBusy]=useState(false),[expandedShareLink,setExpandedShareLink]=useState('');
-const cloudReadyRef=useRef(false),skipNextSyncRef=useRef(false),syncTimerRef=useRef(null),lastCloudUpdateRef=useRef('');
+const cloudReadyRef=useRef(false),skipNextSyncRef=useRef(false),syncTimerRef=useRef(null),lastCloudUpdateRef=useRef(''),baseWorkspaceDataRef=useRef({updated_at:'',lists:[],reports:[]}),localMutationVersionRef=useRef(0),lastSyncedLocalVersionRef=useRef(0),syncQueueRef=useRef(Promise.resolve());
 const[selectedListId,setSelectedListId]=useState(()=>readQuickLaunchPrefs().listId),[listName,setListName]=useState(''),[item,setItem]=useState(()=>({product:'',qty:'',color:readQuickLaunchPrefs().color,pedido:readQuickLaunchPrefs().pedido,sublimador:'',launchDate:today()})),[listViewMode,setListViewMode]=useState('detalhado');
 const[reportListId,setReportListId]=useState(''),[costureira,setCostureira]=useState(''),[reportDate,setReportDate]=useState(today()),[sendQty,setSendQty]=useState({}),[message,setMessage]=useState('');
 const[reportItemFilters,setReportItemFilters]=useState({product:'',color:'',pedido:''});
 const currentList=lists.find(x=>x.id===selectedListId)||null,reportList=lists.find(x=>x.id===reportListId)||null;
-const saveLists=v=>{setLists(v);write(LISTS_KEY,v)},saveReports=v=>{setReports(v);write(REPORTS_KEY,v)};
+const saveLists=v=>{localMutationVersionRef.current++;setLists(v);write(LISTS_KEY,v)},saveReports=v=>{localMutationVersionRef.current++;setReports(v);write(REPORTS_KEY,v)};
 const[projectSearch,setProjectSearch]=useState(''),[editingItemId,setEditingItemId]=useState(''),[editingItemDraft,setEditingItemDraft]=useState({color:'',qty:'',pedido:'',listId:''});
 const projectQuery=norm(projectSearch);
 const filteredLists=useMemo(()=>lists.filter(l=>(l.items||[]).some(x=>n(x.qty)>0)).filter(l=>{if(!projectQuery)return true;const hay=[l.name,...(l.items||[]).flatMap(x=>[x.product,x.color,x.pedido,x.cliente,x.customer,x.tracking,x.codigoAcompanhamento,x.createdBy?.name,x.createdBy?.email])].join(' ');return norm(hay).includes(projectQuery)}),[lists,projectQuery]);
@@ -561,25 +561,21 @@ useEffect(()=>{
   let alive=true;
   cloudReadyRef.current=false;
   setSyncStatus('sincronizando');
-  loadWorkspaceData(workspace.workspace_id).then(async data=>{
+  loadWorkspaceData(workspace.workspace_id).then(data=>{
     if(!alive)return;
-    skipNextSyncRef.current=true;
-    lastCloudUpdateRef.current=data?.updated_at||'';
     const cloudLists=Array.isArray(data?.lists)?data.lists:[];
     const cloudReports=Array.isArray(data?.reports)?data.reports:[];
-    const cleanedResult=removeEmptyListsOnLoad(cloudLists);
-    const cleanedLists=cleanedResult.cleaned;
-    setLists(cleanedLists);write(LISTS_KEY,cleanedLists);
-    setReports(cloudReports);write(REPORTS_KEY,cloudReports);
-    if(workspace?.role==='admin'&&cleanedResult.removed>0){
-      try{
-        await saveWorkspaceData(workspace.workspace_id,cleanedLists,cloudReports);
-        setMessage(cleanedResult.removed+' lista(s) vazia(s) removida(s).');
-      }catch(error){
-        console.error(error);
-        setMessage('As listas vazias foram ocultadas, mas não foi possível removê-las do servidor.');
-      }
+    let finalLists=cloudLists,finalReports=cloudReports;
+    // Se houve lançamento local enquanto a primeira leitura carregava, mescla em vez de descartá-lo.
+    if(localMutationVersionRef.current>lastSyncedLocalVersionRef.current){
+      const merged=mergeWorkspaceSnapshots([],[],lists,reports,cloudLists,cloudReports);
+      finalLists=merged.lists;finalReports=merged.reports;
     }
+    baseWorkspaceDataRef.current={updated_at:data?.updated_at||'',lists:cloudLists,reports:cloudReports};
+    lastCloudUpdateRef.current=data?.updated_at||'';
+    setLists(finalLists);write(LISTS_KEY,finalLists);
+    setReports(finalReports);write(REPORTS_KEY,finalReports);
+    skipNextSyncRef.current=true;
     setSyncStatus('sincronizado');
     cloudReadyRef.current=true;
   }).catch(error=>{
@@ -593,6 +589,65 @@ useEffect(()=>{
   return()=>{alive=false;cloudReadyRef.current=false};
 },[workspace?.workspace_id]);
 
+useEffect(()=>{
+  if(!workspace?.workspace_id||!cloudReadyRef.current||!isSupabaseConfigured)return;
+  if(skipNextSyncRef.current){
+    skipNextSyncRef.current=false;
+    return;
+  }
+  clearTimeout(syncTimerRef.current);
+  setSyncStatus('salvando...');
+  const snapshotLists=lists,snapshotReports=reports;
+  const version=localMutationVersionRef.current;
+  syncTimerRef.current=setTimeout(()=>{
+    const run=async()=>{
+      const base=baseWorkspaceDataRef.current;
+      try{
+        const saved=await saveWorkspaceData(workspace.workspace_id,snapshotLists,snapshotReports,base);
+        baseWorkspaceDataRef.current={updated_at:saved?.updated_at||'',lists:saved?.lists||snapshotLists,reports:saved?.reports||snapshotReports};
+        lastCloudUpdateRef.current=saved?.updated_at||'';
+        lastSyncedLocalVersionRef.current=version;
+        if(version===localMutationVersionRef.current){
+          const canonicalLists=saved?.lists||snapshotLists,canonicalReports=saved?.reports||snapshotReports;
+          if(JSON.stringify(canonicalLists)!==JSON.stringify(snapshotLists)){setLists(canonicalLists);write(LISTS_KEY,canonicalLists)}
+          if(JSON.stringify(canonicalReports)!==JSON.stringify(snapshotReports)){setReports(canonicalReports);write(REPORTS_KEY,canonicalReports)}
+        }
+        setSyncStatus('sincronizado');
+        if(saved?.conflictsResolved)setMessage('Sincronização conciliada: lançamentos dos outros dispositivos foram preservados.');
+      }catch(error){
+        console.error(error);
+        setSyncStatus('erro de sincronização');
+        setMessage((error?.message||'A alteração não pôde ser sincronizada.')+' Seus dados desta tela foram mantidos. Não feche o aplicativo até a sincronização ser resolvida.');
+        throw error;
+      }
+    };
+    syncQueueRef.current=syncQueueRef.current.then(run,run).catch(()=>{});
+  },650);
+  return()=>clearTimeout(syncTimerRef.current);
+},[lists,reports,workspace?.workspace_id]);
+
+useEffect(()=>{
+  if(!workspace?.owner_user_id||!isSupabaseConfigured)return;
+  return subscribeToWorkspaceData(workspace.workspace_id,payload=>{
+    if(!payload)return;
+    if(payload.updated_at&&payload.updated_at===lastCloudUpdateRef.current)return;
+    // Nunca substitui uma tela que contém alterações locais ainda não confirmadas.
+    if(localMutationVersionRef.current>lastSyncedLocalVersionRef.current){
+      setSyncStatus('conciliando alterações...');
+      return;
+    }
+    const cloudLists=Array.isArray(payload.lists)?payload.lists:[];
+    const cloudReports=Array.isArray(payload.reports)?payload.reports:[];
+    baseWorkspaceDataRef.current={updated_at:payload.updated_at||'',lists:cloudLists,reports:cloudReports};
+    lastCloudUpdateRef.current=payload.updated_at||'';
+    skipNextSyncRef.current=true;
+    setLists(cloudLists);write(LISTS_KEY,cloudLists);
+    setReports(cloudReports);write(REPORTS_KEY,cloudReports);
+    setSyncStatus('sincronizado');
+  },status=>{
+    if(status==='SUBSCRIBED'&&syncStatus!=='salvando...'&&syncStatus!=='conciliando alterações...')setSyncStatus('sincronizado');
+  });
+},[workspace?.owner_user_id]);
 useEffect(()=>{
   if(!workspace?.workspace_id||!cloudReadyRef.current||!isSupabaseConfigured)return;
   if(skipNextSyncRef.current){
