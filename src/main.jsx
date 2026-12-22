@@ -14,7 +14,7 @@ const PRODUCTS=["PORTA GARRAFA LITRÃO","PORTA GARRAFA 600","PORTA GARRAFA 600 S
 const COLORS=["PRETO","ROYAL","MARINHO","VERMELHO","PINK","ROSA BEBÊ","VERDE","AMARELO","LILÁS","VERDE PALMEIRAS","BRANCO","CELESTE","LARANJA","VERDE ÁGUA","MARROM","CREME","BEGE","AZUL BEBÊ","CINZA"];
 const SEAMSTRESSES=["ELENI","MARA","SANDRA","MIRIAN","MARINA","ADRIANA","DONA JOSI","JAMINA","JEFERSON","ANDRESSA","NAIR","COSTURA INTERNA"];
 const SUBLIMADORES=["PEDRO","RICARLOS","CEZAR","GERENTE","JUNINHO","PEDRO NOVO","KAYO"];
-const LISTS_KEY='workneo-clean-lists-v1',REPORTS_KEY='workneo-clean-sewing-reports-v1';
+const LISTS_KEY='workneo-clean-lists-v1',REPORTS_KEY='workneo-clean-sewing-reports-v1',PENDING_SYNC_KEY='workneo-pending-sync-v1';
 const isEmptyList=l=>!Array.isArray(l?.items)||l.items.length===0;
 const removeEmptyListsOnLoad=raw=>{
   const source=Array.isArray(raw)?raw:[];
@@ -433,9 +433,14 @@ const[selectedListId,setSelectedListId]=useState(()=>readQuickLaunchPrefs().list
 const[reportListId,setReportListId]=useState(''),[costureira,setCostureira]=useState(''),[reportDate,setReportDate]=useState(today()),[sendQty,setSendQty]=useState({}),[message,setMessage]=useState('');
 const[reportItemFilters,setReportItemFilters]=useState({product:'',color:'',pedido:''});
 const currentList=lists.find(x=>x.id===selectedListId)||null,reportList=lists.find(x=>x.id===reportListId)||null;
-const latestLocalDataRef=useRef({lists,reports});
+const latestLocalDataRef=useRef({lists,reports}),pendingDraftRef=useRef({lists,reports});
 latestLocalDataRef.current={lists,reports};
-const saveLists=v=>{localMutationVersionRef.current++;setLists(v);write(LISTS_KEY,v)},saveReports=v=>{localMutationVersionRef.current++;setReports(v);write(REPORTS_KEY,v)};
+pendingDraftRef.current={lists,reports};
+const persistPendingSnapshot=draft=>{
+  if(!workspace?.workspace_id)return;
+  try{write(PENDING_SYNC_KEY,{workspaceId:workspace.workspace_id,base:baseWorkspaceDataRef.current,lists:draft.lists,reports:draft.reports,savedAt:new Date().toISOString()})}catch(error){console.error('Não foi possível guardar a fila local de sincronização:',error)}
+};
+const saveLists=v=>{localMutationVersionRef.current++;pendingDraftRef.current={...pendingDraftRef.current,lists:v};setLists(v);write(LISTS_KEY,v);persistPendingSnapshot(pendingDraftRef.current)},saveReports=v=>{localMutationVersionRef.current++;pendingDraftRef.current={...pendingDraftRef.current,reports:v};setReports(v);write(REPORTS_KEY,v);persistPendingSnapshot(pendingDraftRef.current)};
 const[projectSearch,setProjectSearch]=useState(''),[editingItemId,setEditingItemId]=useState(''),[editingItemDraft,setEditingItemDraft]=useState({color:'',qty:'',pedido:'',listId:''});
 const projectQuery=norm(projectSearch);
 const filteredLists=useMemo(()=>lists.filter(l=>(l.items||[]).some(x=>n(x.qty)>0)).filter(l=>{if(!projectQuery)return true;const hay=[l.name,...(l.items||[]).flatMap(x=>[x.product,x.color,x.pedido,x.cliente,x.customer,x.tracking,x.codigoAcompanhamento,x.createdBy?.name,x.createdBy?.email])].join(' ');return norm(hay).includes(projectQuery)}),[lists,projectQuery]);
@@ -567,18 +572,26 @@ useEffect(()=>{
     if(!alive)return;
     const cloudLists=Array.isArray(data?.lists)?data.lists:[];
     const cloudReports=Array.isArray(data?.reports)?data.reports:[];
-    let finalLists=cloudLists,finalReports=cloudReports;
-    // Se houve lançamento local enquanto a primeira leitura carregava, mescla em vez de descartá-lo.
-    if(localMutationVersionRef.current>lastSyncedLocalVersionRef.current){
+    let finalLists=cloudLists,finalReports=cloudReports,hadLocalChanges=false;
+    let pending=null;
+    try{pending=JSON.parse(localStorage.getItem(PENDING_SYNC_KEY)||'null')}catch{}
+    if(pending?.workspaceId===workspace.workspace_id&&Array.isArray(pending.lists)&&Array.isArray(pending.reports)&&localMutationVersionRef.current===lastSyncedLocalVersionRef.current){
+      const pendingBase=pending.base||{};
+      const merged=mergeWorkspaceSnapshots(pendingBase.lists||[],pendingBase.reports||[],pending.lists,pending.reports,cloudLists,cloudReports);
+      finalLists=merged.lists;finalReports=merged.reports;
+      localMutationVersionRef.current++;
+      hadLocalChanges=true;
+    }else if(localMutationVersionRef.current>lastSyncedLocalVersionRef.current){
       const latest=latestLocalDataRef.current;
       const merged=mergeWorkspaceSnapshots([],[],latest.lists,latest.reports,cloudLists,cloudReports);
       finalLists=merged.lists;finalReports=merged.reports;
+      hadLocalChanges=true;
     }
-    const hadLocalChanges=localMutationVersionRef.current>lastSyncedLocalVersionRef.current;
     baseWorkspaceDataRef.current={updated_at:data?.updated_at||'',lists:cloudLists,reports:cloudReports};
     lastCloudUpdateRef.current=data?.updated_at||'';
     setLists(finalLists);write(LISTS_KEY,finalLists);
     setReports(finalReports);write(REPORTS_KEY,finalReports);
+    pendingDraftRef.current={lists:finalLists,reports:finalReports};
     skipNextSyncRef.current=!hadLocalChanges;
     setSyncStatus('sincronizado');
     cloudReadyRef.current=true;
@@ -602,6 +615,7 @@ useEffect(()=>{
   clearTimeout(syncTimerRef.current);
   setSyncStatus('salvando...');
   const snapshotLists=lists,snapshotReports=reports;
+  if(localMutationVersionRef.current>lastSyncedLocalVersionRef.current)persistPendingSnapshot({lists:snapshotLists,reports:snapshotReports});
   const version=localMutationVersionRef.current;
   syncTimerRef.current=setTimeout(()=>{
     const run=async()=>{
@@ -613,6 +627,8 @@ useEffect(()=>{
         lastSyncedLocalVersionRef.current=version;
         const canonicalLists=saved?.lists||snapshotLists,canonicalReports=saved?.reports||snapshotReports;
         if(version===localMutationVersionRef.current){
+          try{localStorage.removeItem(PENDING_SYNC_KEY)}catch{}
+          pendingDraftRef.current={lists:canonicalLists,reports:canonicalReports};
           const listsChanged=JSON.stringify(canonicalLists)!==JSON.stringify(snapshotLists);
           const reportsChanged=JSON.stringify(canonicalReports)!==JSON.stringify(snapshotReports);
           if(listsChanged||reportsChanged)skipNextSyncRef.current=true;
@@ -623,8 +639,10 @@ useEffect(()=>{
           // Reaplica essa ação sobre o snapshot já conciliado, sem perder dados remotos.
           const latest=latestLocalDataRef.current;
           const mergedAfterSave=mergeWorkspaceSnapshots(snapshotLists,snapshotReports,latest.lists,latest.reports,canonicalLists,canonicalReports);
+          pendingDraftRef.current={lists:mergedAfterSave.lists,reports:mergedAfterSave.reports};
           setLists(mergedAfterSave.lists);write(LISTS_KEY,mergedAfterSave.lists);
           setReports(mergedAfterSave.reports);write(REPORTS_KEY,mergedAfterSave.reports);
+          persistPendingSnapshot(mergedAfterSave);
         }
         setSyncStatus(version===localMutationVersionRef.current?'sincronizado':'salvando...');
         if(saved?.conflictsResolved)setMessage('Conflito conciliado: os lançamentos feitos nos outros dispositivos foram preservados.');
