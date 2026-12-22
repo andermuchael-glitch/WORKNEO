@@ -619,8 +619,8 @@ useEffect(()=>{
           if(listsChanged){setLists(canonicalLists);write(LISTS_KEY,canonicalLists)}
           if(reportsChanged){setReports(canonicalReports);write(REPORTS_KEY,canonicalReports)}
         }
-        setSyncStatus('sincronizado');
-        if(saved?.conflictsResolved)setMessage('Sincronização conciliada: lançamentos dos outros dispositivos foram preservados.');
+        setSyncStatus(version===localMutationVersionRef.current?'sincronizado':'salvando...');
+        if(saved?.conflictsResolved)setMessage('Conflito conciliado: os lançamentos feitos nos outros dispositivos foram preservados.');
       }catch(error){
         console.error(error);
         setSyncStatus('erro de sincronização');
