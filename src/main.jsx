@@ -610,8 +610,11 @@ useEffect(()=>{
         lastSyncedLocalVersionRef.current=version;
         if(version===localMutationVersionRef.current){
           const canonicalLists=saved?.lists||snapshotLists,canonicalReports=saved?.reports||snapshotReports;
-          if(JSON.stringify(canonicalLists)!==JSON.stringify(snapshotLists)){setLists(canonicalLists);write(LISTS_KEY,canonicalLists)}
-          if(JSON.stringify(canonicalReports)!==JSON.stringify(snapshotReports)){setReports(canonicalReports);write(REPORTS_KEY,canonicalReports)}
+          const listsChanged=JSON.stringify(canonicalLists)!==JSON.stringify(snapshotLists);
+          const reportsChanged=JSON.stringify(canonicalReports)!==JSON.stringify(snapshotReports);
+          if(listsChanged||reportsChanged)skipNextSyncRef.current=true;
+          if(listsChanged){setLists(canonicalLists);write(LISTS_KEY,canonicalLists)}
+          if(reportsChanged){setReports(canonicalReports);write(REPORTS_KEY,canonicalReports)}
         }
         setSyncStatus('sincronizado');
         if(saved?.conflictsResolved)setMessage('Sincronização conciliada: lançamentos dos outros dispositivos foram preservados.');
@@ -651,23 +654,7 @@ useEffect(()=>{
 },[workspace?.owner_user_id]);
 
 
-useEffect(()=>{
-  if(!workspace?.owner_user_id||!isSupabaseConfigured)return;
-  return subscribeToWorkspaceData(workspace.workspace_id,payload=>{
-    if(!payload)return;
-    if(payload.updated_at&&payload.updated_at===lastCloudUpdateRef.current)return;
-    skipNextSyncRef.current=true;
-    lastCloudUpdateRef.current=payload.updated_at||'';
-    const cloudLists=Array.isArray(payload.lists)?payload.lists:[];
-    const cloudReports=Array.isArray(payload.reports)?payload.reports:[];
-    const cleanedLists=removeEmptyListsOnLoad(cloudLists).cleaned;
-    setLists(cleanedLists);write(LISTS_KEY,cleanedLists);
-    setReports(cloudReports);write(REPORTS_KEY,cloudReports);
-    setSyncStatus('sincronizado');
-  },status=>{
-    if(status==='SUBSCRIBED')setSyncStatus('sincronizado');
-  });
-},[workspace?.owner_user_id]);
+
 
 
 const handleAuth=async e=>{
