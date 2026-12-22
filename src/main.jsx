@@ -571,11 +571,12 @@ useEffect(()=>{
       const merged=mergeWorkspaceSnapshots([],[],lists,reports,cloudLists,cloudReports);
       finalLists=merged.lists;finalReports=merged.reports;
     }
+    const hadLocalChanges=localMutationVersionRef.current>lastSyncedLocalVersionRef.current;
     baseWorkspaceDataRef.current={updated_at:data?.updated_at||'',lists:cloudLists,reports:cloudReports};
     lastCloudUpdateRef.current=data?.updated_at||'';
     setLists(finalLists);write(LISTS_KEY,finalLists);
     setReports(finalReports);write(REPORTS_KEY,finalReports);
-    skipNextSyncRef.current=true;
+    skipNextSyncRef.current=!hadLocalChanges;
     setSyncStatus('sincronizado');
     cloudReadyRef.current=true;
   }).catch(error=>{
