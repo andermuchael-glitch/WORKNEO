@@ -208,13 +208,20 @@ export async function removeWorkspaceMember(workspaceId,userId){
 export function subscribeToWorkspaceData(workspaceId,onData,onStatus){
   if(!supabase||!workspaceId) return ()=>{};
   let alive=true;
+  let loading=false;
   let lastVersion='';
   const loadFull=async()=>{
-    const {data,error}=await supabase.rpc('get_workneo_workspace_data',{p_workspace_id:workspaceId});
-    if(error)throw error;
-    if(!alive)return;
-    lastVersion=data?.updated_at||'';
-    onData(data);
+    if(loading)return;
+    loading=true;
+    try{
+      const {data,error}=await supabase.rpc('get_workneo_workspace_data',{p_workspace_id:workspaceId});
+      if(error)throw error;
+      if(!alive)return;
+      lastVersion=String(data?.updated_at||'');
+      onData(data);
+    }finally{
+      loading=false;
+    }
   };
   const poll=async()=>{
     try{
@@ -229,6 +236,6 @@ export function subscribeToWorkspaceData(workspaceId,onData,onStatus){
     }
   };
   loadFull().then(()=>onStatus?.('SUBSCRIBED')).catch(error=>onStatus?.('CHANNEL_ERROR',error));
-  const timer=setInterval(poll,30000);
+  const timer=setInterval(poll,10000);
   return ()=>{alive=false;clearInterval(timer)};
 }
