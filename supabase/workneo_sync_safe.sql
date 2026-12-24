@@ -132,3 +132,51 @@ grant execute on function public.save_workneo_workspace_data(uuid,jsonb,jsonb) t
 
 -- Atualiza imediatamente o cache de funções do PostgREST/Supabase.
 notify pgrst, 'reload schema';
+
+
+-- Versao leve para os dispositivos detectarem alteracoes remotas sem baixar
+-- listas e relatorios completos a cada verificacao.
+create or replace function public.get_workneo_workspace_version(
+  p_workspace_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path=''
+as $$
+declare
+  v_owner uuid;
+  v_updated timestamptz;
+begin
+  select w.owner_user_id
+    into v_owner
+  from public.workneo_workspaces w
+  where w.id=p_workspace_id
+    and exists (
+      select 1
+      from public.workneo_workspace_members m
+      where m.workspace_id=w.id
+        and m.user_id=(select auth.uid())
+        and m.active=true
+    );
+
+  if v_owner is null then
+    raise exception 'Sem acesso a equipe';
+  end if;
+
+  select d.updated_at
+    into v_updated
+  from public.workneo_data d
+  where d.user_id=v_owner;
+
+  return jsonb_build_object(
+    'workspace_id',p_workspace_id,
+    'updated_at',v_updated
+  );
+end;
+$$;
+
+revoke all on function public.get_workneo_workspace_version(uuid) from public;
+grant execute on function public.get_workneo_workspace_version(uuid) to authenticated;
+
+notify pgrst, 'reload schema';
