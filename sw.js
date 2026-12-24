@@ -1,5 +1,5 @@
 const CACHE_PREFIX='workneo-';
-const CACHE_VERSION='workneo-shell-v4';
+const CACHE_VERSION='workneo-shell-v5';
 const APP_SHELL=['./','./index.html','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png','./neocooler-logo.svg'];
 self.addEventListener('install',event=>{
   event.waitUntil((async()=>{
@@ -31,14 +31,28 @@ self.addEventListener('fetch',event=>{
     })());
     return;
   }
-  if(/\.(?:js|css|svg|png|webp|jpg|jpeg|woff2?)$/i.test(url.pathname)){
+  if(/\.(?:js|css)$/i.test(url.pathname)){
+    // Código e estilos: sempre priorizar a versão publicada mais recente.
+    // O cache serve apenas como contingência quando não há rede.
     event.respondWith((async()=>{
       const cached=await caches.match(request);
-      const network=fetch(request).then(response=>{
+      try{
+        const response=await fetch(request,{cache:'no-store'});
         if(response.ok){const copy=response.clone();caches.open(CACHE_VERSION).then(cache=>cache.put(request,copy));}
         return response;
-      }).catch(()=>cached);
-      return cached||network;
+      }catch(error){
+        return cached||Response.error();
+      }
+    })());
+    return;
+  }
+  if(/\.(?:svg|png|webp|jpg|jpeg|woff2?)$/i.test(url.pathname)){
+    event.respondWith((async()=>{
+      const cached=await caches.match(request);
+      if(cached)return cached;
+      const response=await fetch(request);
+      if(response.ok){const copy=response.clone();caches.open(CACHE_VERSION).then(cache=>cache.put(request,copy));}
+      return response;
     })());
   }
 });
