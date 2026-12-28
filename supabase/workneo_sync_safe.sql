@@ -14,6 +14,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path=''
+set statement_timeout='60s'
 as $$
 declare
   v_user uuid := (select auth.uid());
@@ -22,6 +23,9 @@ declare
   v_old public.workneo_data;
   v_exists boolean := false;
   v_updated timestamptz := clock_timestamp();
+  v_has_deleted_list boolean := false;
+  v_has_deleted_report boolean := false;
+  v_has_deleted_item boolean := false;
 begin
   if v_user is null then raise exception 'Não autenticado'; end if;
   if jsonb_typeof(p_lists)<>'array' or jsonb_typeof(p_reports)<>'array'
@@ -29,7 +33,7 @@ begin
     raise exception 'Dados inválidos para sincronização';
   end if;
 
-  -- Serializa as gravações da equipe, inclusive quando dois aparelhos salvam juntos.
+  -- Serializa gravações da equipe; a comparação de versão impede sobrescrita.
   perform 1 from public.workneo_workspaces where id=p_workspace_id for update;
 
   select w.owner_user_id,m.role into v_owner,v_role
@@ -43,8 +47,6 @@ begin
   select * into v_old from public.workneo_data where user_id=v_owner for update;
   v_exists := found;
 
-  -- Compare-and-swap: se outro aparelho gravou antes, devolve a versão atual
-  -- para o cliente mesclar as alterações por ID e tentar novamente.
   if (v_exists and p_expected_updated_at is distinct from v_old.updated_at)
      or (not v_exists and p_expected_updated_at is not null) then
     return jsonb_build_object(
@@ -59,36 +61,53 @@ begin
     );
   end if;
 
-  -- Colaboradores podem criar/editar, mas não excluir listas, itens ou relatórios.
+  -- Expande cada JSON uma única vez. A versão anterior reabria os arrays
+  -- dentro de subconsultas correlacionadas, ficando muito lenta com histórico grande.
   if v_role<>'admin' and v_exists then
-    if exists (
-      select 1 from jsonb_array_elements(coalesce(v_old.lists,'[]'::jsonb)) old_list
-      where not exists (
-        select 1 from jsonb_array_elements(p_lists) new_list
-        where new_list->>'id'=old_list->>'id'
+    with
+      old_lists as materialized (
+        select x as item from jsonb_array_elements(coalesce(v_old.lists,'[]'::jsonb)) x
+      ),
+      new_lists as materialized (
+        select x as item from jsonb_array_elements(p_lists) x
+      ),
+      old_reports as materialized (
+        select x as item from jsonb_array_elements(coalesce(v_old.reports,'[]'::jsonb)) x
+      ),
+      new_reports as materialized (
+        select x as item from jsonb_array_elements(p_reports) x
+      ),
+      old_items as materialized (
+        select ol.item->>'id' as list_id, oi.item->>'id' as item_id
+        from old_lists ol
+        cross join lateral jsonb_array_elements(coalesce(ol.item->'items','[]'::jsonb)) oi(item)
+      ),
+      new_items as materialized (
+        select nl.item->>'id' as list_id, ni.item->>'id' as item_id
+        from new_lists nl
+        cross join lateral jsonb_array_elements(coalesce(nl.item->'items','[]'::jsonb)) ni(item)
       )
-    ) then raise exception 'Somente o administrador pode excluir listas.'; end if;
+    select
+      exists(
+        select 1 from old_lists o
+        where not exists(select 1 from new_lists n where n.item->>'id'=o.item->>'id')
+      ),
+      exists(
+        select 1 from old_reports o
+        where not exists(select 1 from new_reports n where n.item->>'id'=o.item->>'id')
+      ),
+      exists(
+        select 1 from old_items o
+        where not exists(
+          select 1 from new_items n
+          where n.list_id=o.list_id and n.item_id=o.item_id
+        )
+      )
+    into v_has_deleted_list,v_has_deleted_report,v_has_deleted_item;
 
-    if exists (
-      select 1 from jsonb_array_elements(coalesce(v_old.reports,'[]'::jsonb)) old_report
-      where not exists (
-        select 1 from jsonb_array_elements(p_reports) new_report
-        where new_report->>'id'=old_report->>'id'
-      )
-    ) then raise exception 'Somente o administrador pode excluir relatórios.'; end if;
-
-    if exists (
-      select 1
-      from jsonb_array_elements(coalesce(v_old.lists,'[]'::jsonb)) old_list,
-           jsonb_array_elements(coalesce(old_list->'items','[]'::jsonb)) old_item
-      where not exists (
-        select 1
-        from jsonb_array_elements(p_lists) new_list,
-             jsonb_array_elements(coalesce(new_list->'items','[]'::jsonb)) new_item
-        where new_list->>'id'=old_list->>'id'
-          and new_item->>'id'=old_item->>'id'
-      )
-    ) then raise exception 'Somente o administrador pode excluir itens da lista.'; end if;
+    if v_has_deleted_list then raise exception 'Somente o administrador pode excluir listas.'; end if;
+    if v_has_deleted_report then raise exception 'Somente o administrador pode excluir relatórios.'; end if;
+    if v_has_deleted_item then raise exception 'Somente o administrador pode excluir itens da lista.'; end if;
   end if;
 
   insert into public.workneo_data(user_id,lists,reports,updated_at)
