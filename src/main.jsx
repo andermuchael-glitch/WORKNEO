@@ -24,7 +24,7 @@ const removeEmptyListsOnLoad=raw=>{
 
 const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
 const isDirectToSeparation=item=>{const code=norm(item?.product_code||item?.code||'').replace(/[^A-Z0-9]/g,'');const product=norm(item?.product_name||item?.product||'').replace(/[^A-Z0-9]/g,'');return code==='PCOPO'||code==='MPAD'||product.includes('PORTACOPOS')||product.includes('MOUSEPAD')};
-const isNoColorProduct=item=>norm(item?.product_name||item?.product||'').replace(/[^A-Z0-9]/g,'').includes('PORTACOPOS');
+const isNoColorProduct=item=>{const code=norm(item?.product_code||item?.code||'').replace(/[^A-Z0-9]/g,'');const product=norm(item?.product_name||item?.product||'').replace(/[^A-Z0-9]/g,'');return code==='PCOPO'||code==='MPAD'||code==='TOA'||product.includes('PORTACOPOS')||product.includes('MOUSEPAD')||product.includes('TOALHA');};
 const read=(k,f=[])=>{try{const v=JSON.parse(localStorage.getItem(k)||'null');return Array.isArray(v)?v:f}catch{return f}};
 const QUICK_LAUNCH_PREFS_KEY='workneo-quick-launch-prefs-v1';
 const readQuickLaunchPrefs=()=>{try{const v=JSON.parse(localStorage.getItem(QUICK_LAUNCH_PREFS_KEY)||'{}');return{listId:String(v.listId||''),color:String(v.color||''),pedido:String(v.pedido||'')}}catch{return{listId:'',color:'',pedido:''}}};
