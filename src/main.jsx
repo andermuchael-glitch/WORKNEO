@@ -99,8 +99,8 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
     const pendingToSewing=sewingRequired?Math.max(0,requested-sent):0;
     return {product:item.product_name,code:item.product_code||'',color:item.color||'—',quantity:requested,cut,sublimated,listed,pendingCut,awaitingSublimation,sent,sewing,returned,sewingRequired,pendingToSewing,percentCut:requested?cut/requested*100:0,percentSublimated:requested?sublimated/requested*100:0};
    });
-   const total=rows.reduce((sum,row)=>sum+row.quantity,0),cut=rows.reduce((sum,row)=>sum+row.cut,0),sublimated=rows.reduce((sum,row)=>sum+row.sublimated,0),pendingCut=rows.reduce((sum,row)=>sum+row.pendingCut,0),awaitingSublimation=rows.reduce((sum,row)=>sum+row.awaitingSublimation,0),listed=rows.reduce((sum,row)=>sum+row.listed,0),pendingToSewing=rows.reduce((sum,row)=>sum+row.pendingToSewing,0),sent=rows.reduce((sum,row)=>sum+row.sent,0),sewing=rows.reduce((sum,row)=>sum+row.sewing,0);
-   byOrder.set(orderKey,{orderNumber:order.order_number,customer:order.customer_name||order.customer||'',rows,total,cut,sublimated,pendingCut,awaitingSublimation,listed,pendingToSewing,sent,sewing,percentCut:total?cut/total*100:0,percentSublimated:total?sublimated/total*100:0});
+   const total=rows.reduce((sum,row)=>sum+row.quantity,0),cut=rows.reduce((sum,row)=>sum+row.cut,0),sublimated=rows.reduce((sum,row)=>sum+row.sublimated,0),pendingCut=rows.reduce((sum,row)=>sum+row.pendingCut,0),awaitingSublimation=rows.reduce((sum,row)=>sum+row.awaitingSublimation,0),listed=rows.reduce((sum,row)=>sum+row.listed,0),pendingToSewing=rows.reduce((sum,row)=>sum+row.pendingToSewing,0),sent=rows.reduce((sum,row)=>sum+row.sent,0),sewing=rows.reduce((sum,row)=>sum+row.sewing,0),sewingTotal=rows.reduce((sum,row)=>sum+(row.sewingRequired?row.quantity:0),0);
+   byOrder.set(orderKey,{orderNumber:order.order_number,customer:order.customer_name||order.customer||'',rows,total,cut,sublimated,pendingCut,awaitingSublimation,listed,pendingToSewing,sent,sewing,sewingTotal,percentCut:total?cut/total*100:0,percentSublimated:total?sublimated/total*100:0});
   }
   return byOrder;
  },[registeredOrders,data?.reports,lists]);
@@ -352,7 +352,7 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
      {orders.length?<div className="order-list">{orders.map(order=>{
        const status=statusFor(order),open=expandedOrder===order.pedido,registered=registeredProgress.get(normalizeOrderProgress(order.pedido));
        const sewingSent=registered?registered.rows.reduce((sum,row)=>sum+row.sent,0):0;
-       const percentSewing=registered?.total?Math.min(100,sewingSent/registered.total*100):0;
+       const percentSewing=registered?.sewingTotal?Math.min(100,sewingSent/registered.sewingTotal*100):0;
        const productTotals=[...(()=>{const map=new Map();for(const r of order.sentRows){const key=norm(r.product||'—');const old=map.get(key)||{product:r.product||'—',sent:0,returned:0,sewing:0,pending:0};old.sent+=n(r.qty);old.returned+=n(r.returnedQty);old.sewing+=n(r.sewingQty);map.set(key,old)}for(const p of order.pendingItems){const key=norm(p.product||'—');const old=map.get(key)||{product:p.product||'—',sent:0,returned:0,sewing:0,pending:0};old.pending+=n(p.pending);map.set(key,old)}return map.values()})()];
        const pendingByProduct=[...order.pendingItems.reduce((map,p)=>{const key=norm(p.product||'—');const old=map.get(key)||{product:p.product||'—',qty:0};old.qty+=n(p.pending);map.set(key,old);return map},new Map()).values()];
        return <article className={'order-card '+(open?'expanded':'')} key={order.pedido}>
