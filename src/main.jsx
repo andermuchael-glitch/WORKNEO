@@ -101,11 +101,12 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
     // A quantidade na Lista aguarda relatório/envio à costura.
     const awaitingSublimation=Math.max(0,requested-sublimated);
     const directToSeparation=isDirectToSeparation(item);
-    const separationCompleted=directToSeparation?Math.min(listed,Math.max(0,directSeparationCompletedByOrderProduct.get(key)||0)):0;
-    const awaitingSeparation=directToSeparation?Math.max(0,listed-separationCompleted):0;
+    const directSeparationQuantity=directToSeparation?Math.min(requested,Math.max(0,n(item.direct_separation_quantity))):0;
+    const separationCompleted=directToSeparation?Math.min(directSeparationQuantity,Math.max(0,n(item.separation_completed_quantity),n(directSeparationCompletedByOrderProduct.get(key)||0))):0;
+    const awaitingSeparation=directToSeparation?Math.max(0,directSeparationQuantity-separationCompleted):0;
     const sewingRequired=!directToSeparation&&item.sewing_required!==false;
     const pendingToSewing=sewingRequired?listed:0;
-    return {product:item.product_name,code:item.product_code||'',color:item.color||'—',quantity:requested,cut,sublimated,listed,pendingCut,awaitingSublimation,awaitingSeparation,separationCompleted,directToSeparation,sent,sewing,sewingRequired,pendingToSewing,returned,percentCut:requested?cut/requested*100:0,percentSublimated:requested?sublimated/requested*100:0};
+    return {product:item.product_name,code:item.product_code||'',color:item.color||'—',quantity:requested,cut,sublimated:Math.max(sublimated,directSeparationQuantity),listed,pendingCut,awaitingSublimation:directToSeparation?Math.max(0,requested-Math.max(sublimated,directSeparationQuantity)):awaitingSublimation,awaitingSeparation,separationCompleted,directSeparationQuantity,sublimator:item.sublimator||'',directToSeparation,sent,sewing,sewingRequired,pendingToSewing,returned,percentCut:requested?cut/requested*100:0,percentSublimated:requested?sublimated/requested*100:0};
    });
    const total=rows.reduce((sum,row)=>sum+row.quantity,0),cut=rows.reduce((sum,row)=>sum+row.cut,0),sublimated=rows.reduce((sum,row)=>sum+row.sublimated,0),pendingCut=rows.reduce((sum,row)=>sum+row.pendingCut,0),awaitingSublimation=rows.reduce((sum,row)=>sum+row.awaitingSublimation,0),awaitingSeparation=rows.reduce((sum,row)=>sum+row.awaitingSeparation,0),separationCompleted=rows.reduce((sum,row)=>sum+row.separationCompleted,0),listed=rows.reduce((sum,row)=>sum+row.listed,0),pendingToSewing=rows.reduce((sum,row)=>sum+row.pendingToSewing,0),sent=rows.reduce((sum,row)=>sum+row.sent,0),sewing=rows.reduce((sum,row)=>sum+row.sewing,0),sewingTotal=rows.reduce((sum,row)=>sum+(row.sewingRequired?row.quantity:0),0);
    byOrder.set(orderKey,{orderNumber:order.order_number,customer:order.customer_name||order.customer||'',rows,total,cut,sublimated,pendingCut,awaitingSublimation,awaitingSeparation,separationCompleted,listed,pendingToSewing,sent,sewing,sewingTotal,percentCut:total?cut/total*100:0,percentSublimated:total?sublimated/total*100:0});
@@ -173,7 +174,7 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
      return true;
    }).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
  },[reports,filters.listId,filters.costureira,filters.startDate,filters.endDate,filters.product,search]);
- const directSeparationEntries=useMemo(()=>[...registeredProgress.values()].flatMap(order=>order.rows.filter(row=>row.directToSeparation&&row.listed>0).map(row=>{const completed=row.separationCompleted>=row.listed;return {key:'direct-'+normalizeOrderProgress(order.orderNumber)+'-'+normalizeOrderProgress(row.product),date:'',product:row.product,color:row.color,pedido:order.orderNumber,qty:row.listed,costureira:'—',listName:'Pedido PDF',archived:completed,direct:true}})),[registeredProgress]);
+ const directSeparationEntries=useMemo(()=>[...registeredProgress.values()].flatMap(order=>order.rows.filter(row=>row.directToSeparation&&row.awaitingSeparation>0).map(row=>({key:'direct-'+normalizeOrderProgress(order.orderNumber)+'-'+normalizeOrderProgress(row.product),date:'',product:row.product,color:row.color,pedido:order.orderNumber,qty:row.awaitingSeparation,costureira:row.sublimator||'—',listName:'Pedidos e Corte',archived:false,direct:true}))),[registeredProgress]);
  const pendingSeparationReturns=useMemo(()=>[...separationReturns.filter(x=>!x.archived),...directSeparationEntries.filter(x=>!x.archived)],[separationReturns,directSeparationEntries]);
  const archivedSeparationReturns=useMemo(()=>[...separationReturns.filter(x=>x.archived),...directSeparationEntries.filter(x=>x.archived)],[separationReturns,directSeparationEntries]);
  const total=rows.reduce((s,r)=>s+Number(r.sewingQty||0),0);
@@ -602,7 +603,7 @@ useEffect(()=>{
   busy=true;
   try{
    const {data,error}=await supabase.from('workneo_orders')
-    .select('id,workspace_id,order_number,customer_name,created_at,workneo_order_items(id,product_name,product_code,quantity,sewing_required,legacy_cut_quantity,cut_quantity,sublimated_quantity)')
+    .select('id,workspace_id,order_number,customer_name,created_at,workneo_order_items(id,product_name,product_code,quantity,sewing_required,legacy_cut_quantity,cut_quantity,sublimated_quantity,sublimator,direct_separation_quantity,separation_completed_quantity)')
     .eq('workspace_id',workspace.workspace_id)
     .order('created_at',{ascending:false});
    if(!alive)return;
