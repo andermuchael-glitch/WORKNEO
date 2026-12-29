@@ -1076,7 +1076,7 @@ function PublicShareEntry(){
    const timer=setInterval(load,5000);
    return()=>{alive=false;clearInterval(timer)};
  },[token]);
- return <PublicShare data={data} loading={loading} error={error} filters={filters} setFilters={setFilters}/>;
+ return <PublicShare data={data} loading={loading} error={error} filters={filters} setFilters={setFilters} registeredOrders={Array.isArray(data?.registeredOrders)?data.registeredOrders:[]}/>;
 }
 const hasPublicShare=new URLSearchParams(window.location.search).has('acompanhamento');
 const workneoRoot=document.getElementById('root');
