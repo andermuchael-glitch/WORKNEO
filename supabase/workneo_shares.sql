@@ -89,6 +89,7 @@ declare
   d public.workneo_data;
   v_reports jsonb;
   v_lists jsonb;
+  v_registered_orders jsonb;
 begin
   select * into s from public.workneo_shares
   where share_token=p_token and active=true
@@ -96,9 +97,34 @@ begin
   limit 1;
   if not found then raise exception 'Link de acompanhamento inválido ou desativado'; end if;
 
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id',o.id,
+    'order_number',o.order_number,
+    'customer_name',o.customer_name,
+    'created_at',o.created_at,
+    'workneo_order_items',(select coalesce(jsonb_agg(jsonb_build_object(
+      'id',i.id,
+      'product_name',i.product_name,
+      'product_code',i.product_code,
+      'quantity',i.quantity,
+      'sewing_required',i.sewing_required,
+      'legacy_cut_quantity',i.legacy_cut_quantity,
+      'cut_quantity',i.cut_quantity,
+      'sublimated_quantity',i.sublimated_quantity
+    ) order by i.created_at),'[]'::jsonb)
+    from public.workneo_order_items i where i.order_id=o.id)
+  ) order by o.created_at desc),'[]'::jsonb)
+  into v_registered_orders
+  from public.workneo_orders o
+  join public.workneo_workspaces w on w.id=o.workspace_id
+  where w.owner_user_id=s.owner_user_id
+    and s.share_type='general'
+    and (s.start_date is null or o.created_at::date >= s.start_date)
+    and (s.end_date is null or o.created_at::date <= s.end_date);
+
   select * into d from public.workneo_data where user_id=s.owner_user_id;
   if not found then
-    return jsonb_build_object('share',jsonb_build_object('share_type',s.share_type,'list_id',s.list_id,'costureira',s.costureira,'start_date',s.start_date,'end_date',s.end_date),'reports','[]'::jsonb,'lists','[]'::jsonb);
+    return jsonb_build_object('share',jsonb_build_object('share_type',s.share_type,'list_id',s.list_id,'costureira',s.costureira,'start_date',s.start_date,'end_date',s.end_date),'reports','[]'::jsonb,'lists','[]'::jsonb,'registeredOrders',coalesce(v_registered_orders,'[]'::jsonb));
   end if;
 
   select coalesce(jsonb_agg(jsonb_build_object(
@@ -142,7 +168,9 @@ begin
 
   return jsonb_build_object(
     'share',jsonb_build_object('share_type',s.share_type,'list_id',s.list_id,'costureira',s.costureira,'start_date',s.start_date,'end_date',s.end_date),
-    'reports',v_reports,'lists',v_lists,'server_time',now()
+    'reports',v_reports,'lists',v_lists,
+    'registeredOrders',coalesce(v_registered_orders,'[]'::jsonb),
+    'server_time',now()
   );
 end;
 $$;
