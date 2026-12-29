@@ -572,14 +572,26 @@ useEffect(()=>{
   listProductionShares().then(setShareLinks).catch(error=>console.error(error));
 },[session,shareToken]);
 useEffect(()=>{
- if(!workspace?.workspace_id||!supabase||shareToken){setRegisteredOrders([]);return}
- let alive=true;
- supabase.from('workneo_orders').select('*,workneo_order_items(*)').eq('workspace_id',workspace.workspace_id).order('created_at',{ascending:false}).then(({data,error})=>{
-  if(!alive)return;
-  if(error){console.error('Falha ao carregar pedidos cadastrados para acompanhamento:',error);setRegisteredOrders([]);return}
-  setRegisteredOrders(data||[]);
- });
- return()=>{alive=false};
+ if(!workspace?.workspace_id||!supabase||shareToken){if(!shareToken)setRegisteredOrders([]);return}
+ let alive=true,busy=false;
+ const loadRegisteredOrders=async()=>{
+  if(busy)return;
+  busy=true;
+  try{
+   const {data,error}=await supabase.from('workneo_orders')
+    .select('id,workspace_id,order_number,customer_name,created_at,workneo_order_items(id,product_name,product_code,quantity,sewing_required,legacy_cut_quantity,cut_quantity,sublimated_quantity)')
+    .eq('workspace_id',workspace.workspace_id)
+    .order('created_at',{ascending:false});
+   if(!alive)return;
+   if(error){console.error('Falha ao carregar pedidos cadastrados para acompanhamento:',error);return}
+   setRegisteredOrders(Array.isArray(data)?data:[]);
+  }catch(error){
+   console.error('Falha ao atualizar pedidos cadastrados para acompanhamento:',error);
+  }finally{busy=false}
+ };
+ loadRegisteredOrders();
+ const timer=setInterval(loadRegisteredOrders,5000);
+ return()=>{alive=false;clearInterval(timer)};
 },[workspace?.workspace_id,shareToken]);
 
 useEffect(()=>{
