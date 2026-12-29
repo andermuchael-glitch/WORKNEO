@@ -891,7 +891,7 @@ const archivedSeparationEntries=useMemo(()=>{
      }
    }
  }
- for(const order of registeredOrders||[]){for(const item of order.workneo_order_items||[]){if(!isDirectToSeparation(item))continue;const completed=Math.min(n(item.quantity),n(item.separation_completed_quantity));if(completed>0)out.push({key:'direct-archived-'+item.id,orderItemId:item.id,direct:true,product:item.product_name||'—',color:'SEM COR',pedido:order.order_number||'—',qty:completed,date:order.created_at||'',costureira:item.sublimator||'—',listName:'PEDIDOS E CORTE',archivedAt:item.separation_completed_at||'',archivedBy:{}})}}
+ for(const order of registeredOrders||[]){for(const item of order.workneo_order_items||[]){if(!isDirectToSeparation(item))continue;const completed=Math.min(n(item.quantity),n(item.separation_completed_quantity));if(completed>0)out.push({key:'direct-archived-'+item.id,orderItemId:item.id,direct:true,product:item.product_name||'—',color:'SEM COR',pedido:order.order_number||'—',qty:completed,date:order.created_at||'',costureira:item.sublimator||'—',listName:'PEDIDOS E CORTE',archivedAt:'',archivedBy:{}})}}
  return out.sort((a,b)=>String(b.archivedAt||b.date||'').localeCompare(String(a.archivedAt||a.date||'')));
 },[reports,registeredOrders]);
 const archiveSeparationReturn=async(reportId,returnId)=>{
@@ -899,7 +899,7 @@ const archiveSeparationReturn=async(reportId,returnId)=>{
  saveReports(reports.map(r=>r.id!==reportId?r:{...r,returns:(r.returns||[]).map(ret=>ret.id!==returnId?ret:{...ret,archived:true,archivedAt:now,archivedBy:a}),updatedAt:now}));
  setMessage('Retorno conferido e arquivado na aba SEPARAÇÃO.');
 };
-const completeDirectSeparation=async(orderItemId,qty)=>{if(!supabase||!orderItemId)return;const order=registeredOrders.flatMap(o=>o.workneo_order_items||[]).find(i=>i.id===orderItemId);if(!order)return;const next=Math.min(n(order.quantity),n(order.separation_completed_quantity)+n(qty));const {error}=await supabase.from('workneo_order_items').update({separation_completed_quantity:next,separation_completed_at:new Date().toISOString()}).eq('id',orderItemId);if(error){setMessage('Não foi possível concluir a separação: '+error.message);return}setRegisteredOrders(prev=>prev.map(o=>({...o,workneo_order_items:(o.workneo_order_items||[]).map(i=>i.id===orderItemId?{...i,separation_completed_quantity:next,separation_completed_at:new Date().toISOString()}:i)})));setMessage('Separação concluída. Item registrado no pedido e removido da fila pendente.');};
+const completeDirectSeparation=async(orderItemId,qty)=>{if(!supabase||!orderItemId)return;const order=registeredOrders.flatMap(o=>o.workneo_order_items||[]).find(i=>i.id===orderItemId);if(!order)return;const next=Math.min(n(order.quantity),n(order.separation_completed_quantity)+n(qty));const {error}=await supabase.from('workneo_order_items').update({separation_completed_quantity:next}).eq('id',orderItemId);if(error){setMessage('Não foi possível concluir a separação: '+error.message);return}setRegisteredOrders(prev=>prev.map(o=>({...o,workneo_order_items:(o.workneo_order_items||[]).map(i=>i.id===orderItemId?{...i,separation_completed_quantity:next}:i)})));setMessage('Separação concluída. Item registrado no pedido e removido da fila pendente.');};
 const restoreSeparationReturn=(reportId,returnId)=>{
  const now=new Date().toISOString();
  saveReports(reports.map(r=>r.id!==reportId?r:{...r,returns:(r.returns||[]).map(ret=>ret.id!==returnId?ret:{...ret,archived:false,archivedAt:null,archivedBy:null}),updatedAt:now}));
