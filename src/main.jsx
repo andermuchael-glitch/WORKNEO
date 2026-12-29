@@ -334,7 +334,42 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
      <div className="actions"><button className="primary" onClick={resetFilters}>🔄 LIMPAR FILTROS</button></div>
    </section>
 
-   {search.trim()&&<section className="panel search-results-panel" id="resultados-busca"><div className="section-head"><div><div className="eyebrow">🔎 RESULTADOS DA BUSCA</div><h2>Correspondências para “{search}”</h2><p>Inclui itens ainda pendentes na lista, mesmo que nunca tenham sido enviados à costura.</p></div><div className="badge badge-pending">{filteredPending.length+rows.length} resultado(s)</div></div>{filteredPending.length>0&&<><h3>ITENS PENDENTES NA LISTA</h3><div className="table-wrap"><table><thead><tr><th>PRODUTO</th><th>QUANTIDADE PENDENTE</th><th>COR</th><th>Nº PEDIDO</th><th>LISTA</th></tr></thead><tbody>{filteredPending.map(p=><tr key={p.key}><td><b>{p.product}</b></td><td><b>{fmt(p.pending)}</b></td><td>{p.color}</td><td>{p.pedido}</td><td>{p.listName}</td></tr>)}</tbody></table></div></>}{rows.length>0&&<><h3>ENVIADOS À COSTURA / HISTÓRICO</h3><div className="table-wrap"><table><thead><tr><th>DATA DE ENVIO</th><th>PRODUTO</th><th>ENVIADO</th><th>RETORNOU</th><th>NA COSTURA</th><th>COR</th><th>PEDIDO</th><th>COSTUREIRA</th></tr></thead><tbody>{rows.map((r,i)=><tr key={r.id||i}><td>{fmtDate(r.date)}</td><td><b>{r.product}</b></td><td>{fmt(r.qty)}</td><td>{fmt(r.returnedQty)}</td><td>{fmt(r.sewingQty)}</td><td>{r.color||'—'}</td><td>{r.pedido||'—'}</td><td>{r.costureira||'—'}</td></tr>)}</tbody></table></div></>}{!filteredPending.length&&!rows.length&&<div className="empty">Nenhum item encontrado para “{search}”. Confira a grafia ou limpe os filtros de data, produto, costureira e lista.</div>}</section>}
+   {search.trim()&&<section className="panel search-results-panel" id="resultados-busca">
+    <div className="section-head"><div><div className="eyebrow">🔎 RESULTADOS DA BUSCA</div><h2>Pedido pesquisado: “{search}”</h2><p>Resumo simples: veja quanto já foi enviado para a costura e quanto ainda falta.</p></div><div className="badge badge-pending">{filteredPending.length+rows.length} registro(s) no histórico</div></div>
+    {registeredOrders.filter(order=>{
+      const q=normalizeOrderProgress(search);
+      return q&&(normalizeOrderProgress(order.order_number).includes(q)||String(order.customer_name||order.customer||'').toLowerCase().includes(search));
+    }).map(order=>{
+      const progress=registeredProgress.get(normalizeOrderProgress(order.order_number));
+      if(!progress)return null;
+      const sewingRows=progress.rows.filter(row=>row.sewingRequired);
+      const totalToSend=sewingRows.reduce((sum,row)=>sum+row.quantity,0);
+      const sentToSewing=sewingRows.reduce((sum,row)=>sum+Math.min(row.quantity,row.sent),0);
+      const missingToSend=Math.max(0,totalToSend-sentToSewing);
+      const percentSent=totalToSend?Math.min(100,sentToSewing/totalToSend*100):100;
+      return <div className="detail-block" key={order.id||order.order_number} style={{margin:'12px 0 20px',padding:16,border:'1px solid rgba(100,160,210,.35)',borderRadius:14,background:'rgba(15,35,58,.35)'}}>
+       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><h3 style={{margin:'0 0 4px'}}>📦 PEDIDO {order.order_number}</h3><small>{order.customer_name||order.customer||'Cliente não informado'} · resumo do PDF comparado com os envios reais</small></div><strong style={{fontSize:26,color:percentSent>=100?'#16a36a':'#38bdf8'}}>{percentSent.toFixed(1).replace('.',',')}%</strong></div>
+       <div style={{marginTop:14,fontWeight:800,fontSize:13}}>🧵 DO QUE PRECISA IR PARA A COSTURA, QUANTO JÁ FOI ENVIADO?</div>
+       <div style={{height:18,display:'flex',overflow:'hidden',borderRadius:20,background:'#334155',margin:'8px 0'}}><div title={fmt(sentToSewing)+' enviados'} style={{width:percentSent+'%',background:'linear-gradient(90deg,#0d9488,#22c55e)',transition:'width .25s'}}/></div>
+       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:10}}>
+        <div className="summary-card"><span>✅ JÁ ENVIADOS</span><b>{fmt(sentToSewing)}</b><small>de {fmt(totalToSend)} peças</small></div>
+        <div className="summary-card"><span>⏳ AINDA FALTAM</span><b>{fmt(missingToSend)}</b><small>peças para enviar</small></div>
+        <div className="summary-card"><span>📦 TOTAL QUE VAI À COSTURA</span><b>{fmt(totalToSend)}</b><small>conforme o PDF</small></div>
+       </div>
+       <h3 style={{margin:'18px 0 8px'}}>🔍 CONFERÊNCIA DE CADA PRODUTO</h3>
+       <p style={{margin:'0 0 10px',fontSize:12}}>Compare a quantidade do PDF com o que já foi enviado. Verde = completo. Laranja = ainda falta enviar.</p>
+       <div className="table-wrap compact"><table><thead><tr><th>PRODUTO</th><th>NO PEDIDO (PDF)</th><th>JÁ ENVIADO</th><th>FALTA ENVIAR</th><th>SITUAÇÃO</th></tr></thead><tbody>{progress.rows.map((row,i)=>{
+        const sent=Math.min(row.quantity,row.sent);
+        const missing=row.sewingRequired?Math.max(0,row.quantity-sent):0;
+        const done=!row.sewingRequired||missing===0;
+        return <tr key={row.product+'-'+i}><td><b>{row.product}</b><small>{row.code||''}</small></td><td>{fmt(row.quantity)}</td><td><b>{fmt(sent)}</b></td><td><b style={{color:missing>0?'#f59e0b':'#16a36a'}}>{fmt(missing)}</b></td><td><strong style={{color:!row.sewingRequired?'#94a3b8':done?'#16a36a':'#f59e0b'}}>{!row.sewingRequired?'NÃO VAI PARA COSTURA':done?'✓ COMPLETO':'FALTA ENVIAR'}</strong></td></tr>;
+       })}</tbody></table></div>
+      </div>;
+    })}
+    {filteredPending.length>0&&<><h3>⏳ ITENS NA LISTA — AGUARDANDO ENVIO</h3><div className="table-wrap"><table><thead><tr><th>PRODUTO</th><th>QUANTIDADE NA LISTA</th><th>COR</th><th>Nº PEDIDO</th><th>LISTA</th></tr></thead><tbody>{filteredPending.map(p=><tr key={p.key}><td><b>{p.product}</b></td><td><b>{fmt(p.pending)}</b></td><td>{p.color}</td><td>{p.pedido}</td><td>{p.listName}</td></tr>)}</tbody></table></div></>}
+    {rows.length>0&&<><h3>🧵 HISTÓRICO — QUEM RECEBEU AS PEÇAS</h3><div className="table-wrap"><table><thead><tr><th>DATA DE ENVIO</th><th>PRODUTO</th><th>ENVIADO</th><th>RETORNOU</th><th>AINDA NA COSTURA</th><th>COR</th><th>PEDIDO</th><th>COSTUREIRA</th></tr></thead><tbody>{rows.map((r,i)=><tr key={r.id||i}><td>{fmtDate(r.date)}</td><td><b>{r.product}</b></td><td>{fmt(r.qty)}</td><td>{fmt(r.returnedQty)}</td><td>{fmt(r.sewingQty)}</td><td>{r.color||'—'}</td><td>{r.pedido||'—'}</td><td>{r.costureira||'—'}</td></tr>)}</tbody></table></div></>}
+    {!filteredPending.length&&!rows.length&&!registeredOrders.some(order=>normalizeOrderProgress(order.order_number).includes(normalizeOrderProgress(search)))&&<div className="empty">Nenhum item encontrado para “{search}”. Confira o número do pedido ou limpe os filtros.</div>}
+   </section>}
 
    <section className="summary-grid tracking-summary">
      <div className="summary-card"><span>PEÇAS NA COSTURA</span><b>{fmt(total)}</b><small>saldo atual nos filtros</small></div>
