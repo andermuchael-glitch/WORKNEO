@@ -87,16 +87,20 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
     const returned=Math.min(requested,sentHistory,returnedByOrderProduct.get(key)||0);
     const sent=Math.min(requested,sentHistory);
     const sewing=Math.max(0,Math.min(requested,sentHistory)-returned);
-    const listed=listedByOrderProduct.get(key)||0;
+    const listed=Math.min(requested,Math.max(0,listedByOrderProduct.get(key)||0));
     const completedAtList=Math.min(requested,listed+sentHistory);
     const manualCut=Math.max(0,n(item.legacy_cut_quantity)+n(item.cut_quantity));
     const cut=Math.min(requested,Math.max(manualCut,completedAtList));
     const explicitSublimated=Math.max(0,n(item.sublimated_quantity));
     const sublimated=Math.min(cut,Math.max(explicitSublimated,completedAtList));
-    return {product:item.product_name,code:item.product_code||'',color:item.color||'—',quantity:requested,cut,sublimated,pendingCut:Math.max(0,requested-cut),awaitingSublimation:Math.max(0,cut-sublimated),sent,sewing,returned,percentCut:requested?cut/requested*100:0,percentSublimated:requested?sublimated/requested*100:0};
+    const pendingCut=Math.max(0,requested-cut);
+    const awaitingSublimation=Math.max(0,cut-sublimated);
+    const sewingRequired=item.sewing_required!==false;
+    const pendingToSewing=sewingRequired?Math.max(0,requested-sent):0;
+    return {product:item.product_name,code:item.product_code||'',color:item.color||'—',quantity:requested,cut,sublimated,listed,pendingCut,awaitingSublimation,sent,sewing,returned,sewingRequired,pendingToSewing,percentCut:requested?cut/requested*100:0,percentSublimated:requested?sublimated/requested*100:0};
    });
-   const total=rows.reduce((sum,row)=>sum+row.quantity,0),cut=rows.reduce((sum,row)=>sum+row.cut,0),sublimated=rows.reduce((sum,row)=>sum+row.sublimated,0),pendingCut=rows.reduce((sum,row)=>sum+row.pendingCut,0),awaitingSublimation=rows.reduce((sum,row)=>sum+row.awaitingSublimation,0);
-   byOrder.set(orderKey,{orderNumber:order.order_number,customer:order.customer_name||order.customer||'',rows,total,cut,sublimated,pendingCut,awaitingSublimation,percentCut:total?cut/total*100:0,percentSublimated:total?sublimated/total*100:0});
+   const total=rows.reduce((sum,row)=>sum+row.quantity,0),cut=rows.reduce((sum,row)=>sum+row.cut,0),sublimated=rows.reduce((sum,row)=>sum+row.sublimated,0),pendingCut=rows.reduce((sum,row)=>sum+row.pendingCut,0),awaitingSublimation=rows.reduce((sum,row)=>sum+row.awaitingSublimation,0),listed=rows.reduce((sum,row)=>sum+row.listed,0),pendingToSewing=rows.reduce((sum,row)=>sum+row.pendingToSewing,0),sent=rows.reduce((sum,row)=>sum+row.sent,0),sewing=rows.reduce((sum,row)=>sum+row.sewing,0);
+   byOrder.set(orderKey,{orderNumber:order.order_number,customer:order.customer_name||order.customer||'',rows,total,cut,sublimated,pendingCut,awaitingSublimation,listed,pendingToSewing,sent,sewing,percentCut:total?cut/total*100:0,percentSublimated:total?sublimated/total*100:0});
   }
   return byOrder;
  },[registeredOrders,data?.reports,lists]);
@@ -364,15 +368,16 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
           <div style={{height:8,background:'#334155',borderRadius:20,overflow:'hidden',margin:'5px 0 7px'}}><div style={{height:'100%',width:registered.percentSublimated+'%',background:'#16a36a',borderRadius:20}}/></div>
           <small>{fmt(registered.cut)} de {fmt(registered.total)} peças cortadas · {fmt(registered.sublimated)} sublimadas · {registered.customer||'Cliente não informado'}</small>
           <div className="detail-grid" style={{marginTop:10}}>
-           <div><span>AGUARDANDO CORTE</span><b>{fmt(registered.pendingCut)}</b></div>
+           <div><span>FALTA PRODUZIR / ENTRAR NA LISTA</span><b>{fmt(registered.pendingCut)}</b></div>
            <div><span>CORTADO · AGUARDANDO SUBLIMAÇÃO</span><b>{fmt(registered.awaitingSublimation)}</b></div>
-           <div><span>SUBLIMADO</span><b>{fmt(registered.sublimated)}</b></div>
-           <div><span>ENVIADO À COSTURA</span><b>{fmt(registered.rows.reduce((sum,row)=>sum+row.sent,0))}</b></div>
-           <div><span>AINDA NA COSTURA</span><b>{fmt(registered.rows.reduce((sum,row)=>sum+row.sewing,0))}</b></div>
+           <div><span>NA LISTA · PRONTO PARA COSTURA</span><b>{fmt(registered.listed)}</b></div>
+           <div><span>ENVIADO À COSTURA</span><b>{fmt(registered.sent)}</b></div>
+           <div><span>AINDA NA COSTURA</span><b>{fmt(registered.sewing)}</b></div>
+           <div><span>FALTA ENVIAR À COSTURA</span><b>{fmt(registered.pendingToSewing)}</b></div>
           </div>
          </div>}
          {open&&<div className="order-details">
-           {registered&&<div className="detail-block"><h3>📋 Corte e sublimação do pedido cadastrado</h3><div className="table-wrap compact"><table><thead><tr><th>PRODUTO</th><th>PEDIDO</th><th>CORTADO</th><th>AGUARDANDO CORTE</th><th>AGUARDANDO SUBLIMAÇÃO</th><th>SUBLIMADO</th><th>ENVIADO À COSTURA</th><th>NA COSTURA</th><th>RETORNOU</th><th>STATUS</th></tr></thead><tbody>{registered.rows.map((r,i)=><tr key={r.product+'-'+i}><td><b>{r.product}</b><small>{r.code}{r.color!=='—'?' · '+r.color:''}</small></td><td>{fmt(r.quantity)}</td><td>{fmt(r.cut)}</td><td>{fmt(r.pendingCut)}</td><td>{fmt(r.awaitingSublimation)}</td><td>{fmt(r.sublimated)}</td><td>{fmt(r.sent)}</td><td><b>{fmt(r.sewing)}</b></td><td>{fmt(r.returned)}</td><td>{r.pendingCut>0?'AGUARDANDO CORTE':r.awaitingSublimation>0?'AGUARDANDO SUBLIMAÇÃO':r.sewing>0?'NA COSTURA':r.returned>0?'RETORNADO':r.sublimated>0?'SUBLIMADO':'AGUARDANDO CORTE'}</td></tr>)}</tbody></table></div></div>}
+           {registered&&<div className="detail-block"><h3>📋 Corte e sublimação do pedido cadastrado</h3><div className="table-wrap compact"><table><thead><tr><th>PRODUTO</th><th>PEDIDO (PDF)</th><th>CORTADO</th><th>FALTA PRODUZIR / ENTRAR NA LISTA</th><th>AGUARDANDO SUBLIMAÇÃO</th><th>NA LISTA · PRONTO PARA COSTURA</th><th>ENVIADO À COSTURA</th><th>NA COSTURA</th><th>RETORNOU</th><th>FALTA ENVIAR À COSTURA</th><th>STATUS</th></tr></thead><tbody>{registered.rows.map((r,i)=><tr key={r.product+'-'+i}><td><b>{r.product}</b><small>{r.code}{r.color!=='—'?' · '+r.color:''}</small></td><td>{fmt(r.quantity)}</td><td>{fmt(r.cut)}</td><td><b style={{color:r.pendingCut>0?'#dc6b35':'#16a36a'}}>{fmt(r.pendingCut)}</b></td><td>{fmt(r.awaitingSublimation)}</td><td><b>{fmt(r.listed)}</b></td><td>{fmt(r.sent)}</td><td><b>{fmt(r.sewing)}</b></td><td>{fmt(r.returned)}</td><td><b style={{color:r.pendingToSewing>0?'#dc6b35':'#16a36a'}}>{fmt(r.pendingToSewing)}</b></td><td>{r.pendingCut>0?'PENDENTE DE PRODUÇÃO / LISTA':r.awaitingSublimation>0?'AGUARDANDO SUBLIMAÇÃO':r.listed>0?'NA LISTA · AGUARDANDO COSTURA':r.sewing>0?'NA COSTURA':r.returned>0?'RETORNADO':r.sublimated>0?'SUBLIMADO':'AGUARDANDO CORTE'}</td></tr>)}</tbody></table></div></div>}
            <div className="order-view-switch" role="group" aria-label="Modo de visualização do pedido"><button type="button" className={orderViewMode==='totals'?'active':''} onClick={()=>setOrderViewMode('totals')}>🔢 TOTAL DE PEÇAS</button><button type="button" className={orderViewMode==='colors'?'active':''} onClick={()=>setOrderViewMode('colors')}>🎨 VER POR COR</button></div>
            <div className="detail-grid"><div><span>TOTAL ENVIADO À COSTURA</span><b>{fmt(order.sent)}</b></div><div><span>AINDA NA COSTURA</span><b>{fmt(order.sewing)}</b></div><div><span>RETORNOU</span><b>{fmt(order.returned)}</b></div><div><span>PENDENTE DE ENVIO</span><b>{fmt(order.pending)}</b></div>{orderViewMode==='colors'&&<div><span>CORES</span><b>{[...order.colors].join(', ')||'—'}</b></div>}</div>
            {orderViewMode==='totals'?<div className="detail-block"><h3>📦 Produtos consolidados — sem separar por cor</h3><div className="table-wrap compact"><table><thead><tr><th>PRODUTO</th><th>ENVIADO À COSTURA</th><th>RETORNOU</th><th>AINDA NA COSTURA</th><th>PENDENTE DE ENVIO</th><th>TOTAL DO PEDIDO</th></tr></thead><tbody>{productTotals.map((r,i)=><tr key={r.product+'-'+i}><td><b>{r.product}</b></td><td>{fmt(r.sent)}</td><td>{fmt(r.returned)}</td><td><b>{fmt(r.sewing)}</b></td><td>{fmt(r.pending)}</td><td><b>{fmt(r.sent+r.pending)}</b></td></tr>)}</tbody></table></div></div>:order.sentRows.length>0&&<div className="detail-block"><h3>✓ Enviado para Costura — detalhado por cor</h3><div className="table-wrap compact"><table><thead><tr><th>PRODUTO</th><th>ENVIADO</th><th>RETORNOU</th><th>NA COSTURA</th><th>COR</th><th>COSTUREIRA</th><th>DATA</th></tr></thead><tbody>{order.sentRows.map((r,i)=><tr key={i}><td>{r.product}</td><td>{fmt(r.qty)}</td><td>{fmt(r.returnedQty)}</td><td><b>{fmt(r.sewingQty)}</b></td><td>{r.color||'—'}</td><td>{r.costureira||'—'}</td><td>{fmtDate(r.date)}</td></tr>)}</tbody></table></div></div>}
