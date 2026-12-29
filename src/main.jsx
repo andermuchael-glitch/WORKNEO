@@ -282,7 +282,7 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
    const sentTotal=[...sentByProduct.values()].reduce((sum,qty)=>sum+qty,0);
    return {daily,products,period:products.map(product=>({product,qty:period.get(product)||0,pending:pendingByProduct.get(product)||0,sent:sentByProduct.get(product)||0})),total:pendingTotal+sentTotal,pendingTotal,sentTotal};
  },[lists,reports,filters.startDate,filters.endDate,filters.costureira,filters.listId,filters.product,filters.sublimador]);
- const statusFor=o=>{const registered=registeredProgress.get(normalizeOrderProgress(o.pedido));if(o.returned>0)return'EM SEPARAÇÃO';if(o.sewing>0)return'NA COSTURA';if(registered?.listed>0)return'AGUARDANDO COSTURA';if(registered?.awaitingSublimation>0)return'AGUARDANDO SUBLIMAÇÃO';return o.pending>0?'AGUARDANDO COSTURA':'CONCLUÍDO'};
+ const statusFor=o=>{const registered=registeredProgress.get(normalizeOrderProgress(o.pedido));if(o.returned>0&&o.sewing>0)return'PARCIAL · COSTURA + SEPARAÇÃO';if(o.returned>0)return'EM SEPARAÇÃO';if(o.sewing>0&&registered?.listed>0)return'PARCIAL · COSTURA + AGUARDANDO COSTURA';if(o.sewing>0)return'NA COSTURA';if(registered?.listed>0)return'AGUARDANDO COSTURA';if(registered?.awaitingSublimation>0)return'AGUARDANDO SUBLIMAÇÃO';return o.pending>0?'AGUARDANDO COSTURA':'CONCLUÍDO'};
  const setFilter=(patch)=>setFilters({...filters,...patch});
  const resetFilters=()=>setFilters({startDate:'',endDate:'',costureira:share.share_type==='seamstress'?(share.costureira||''):'',product:'',sublimador:'',listId:share.share_type==='list'?(share.list_id||''):'',search:'',onlySewing:false});
  const scrollTo=id=>document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'});
@@ -363,19 +363,18 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
            <div className="order-meta"><span className={'badge badge-'+status.toLowerCase().replace(/\s+/g,'-')}>{status==='NA COSTURA'?'✓ Na Costura':status==='PARCIAL'?'↗ Parcial — Costura + Pendente':status==='RETORNADO'?'↩ Retornado à Separação':status==='AGUARDANDO CORTE'?'⚠ Aguardando Corte':status==='AGUARDANDO SUBLIMAÇÃO'?'◷ Aguardando Sublimação':status==='SUBLIMADO'?'✓ Sublimado':'⚠ Pendente em Corte/Preparação'}</span>{registered?<div className="order-progress-indicators" style={{display:'flex',gap:7,flexWrap:'wrap',justifyContent:'flex-end'}}><span title="Percentual de peças cortadas" style={{fontSize:12,fontWeight:800,color:'#0d9488'}}>✂ Corte {registered.percentCut.toFixed(1).replace('.',',')}%</span><span title="Percentual de peças sublimadas" style={{fontSize:12,fontWeight:800,color:'#16a36a'}}>🎨 Sublimação {registered.percentSublimated.toFixed(1).replace('.',',')}%</span><span title="Percentual do pedido encaminhado à costura" style={{fontSize:12,fontWeight:800,color:'#60a5fa'}}>🧵 Costura {percentSewing.toFixed(1).replace('.',',')}%</span></div>:<b>{fmt(order.sent+order.pending)+' peças enviadas / pendentes'}</b>}<span className="chevron">{open?'▲':'▼'}</span></div>
          </button>
          {registered&&<div className="registered-order-progress" style={{padding:'10px 14px 13px',borderTop:'1px solid rgba(120,140,160,.22)'}}>
-          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><strong style={{fontSize:13}}>ANDAMENTO DO CORTE E DA SUBLIMAÇÃO</strong><b style={{fontSize:18,color:'#16a36a'}}>{registered.percentCut.toFixed(1).replace('.',',')}%</b></div>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><strong style={{fontSize:13}}>COMO ESTÁ ESTE PEDIDO?</strong><b style={{fontSize:18,color:'#16a36a'}}>{registered.percentCut.toFixed(1).replace('.',',')}%</b></div>
           <div style={{fontSize:12,fontWeight:700,marginTop:8}}>CORTE · {registered.percentCut.toFixed(1).replace('.',',')}%</div>
           <div style={{height:8,background:'#334155',borderRadius:20,overflow:'hidden',margin:'5px 0 9px'}}><div style={{height:'100%',width:registered.percentCut+'%',background:'#0d9488',borderRadius:20}}/></div>
           <div style={{fontSize:12,fontWeight:700}}>SUBLIMAÇÃO · {registered.percentSublimated.toFixed(1).replace('.',',')}%</div>
           <div style={{height:8,background:'#334155',borderRadius:20,overflow:'hidden',margin:'5px 0 7px'}}><div style={{height:'100%',width:registered.percentSublimated+'%',background:'#16a36a',borderRadius:20}}/></div>
           <small>{fmt(registered.cut)} de {fmt(registered.total)} peças cortadas · {fmt(registered.sublimated)} sublimadas · {registered.customer||'Cliente não informado'}</small>
           <div className="detail-grid" style={{marginTop:10}}>
-           <div><span>FALTA PRODUZIR / ENTRAR NA LISTA</span><b>{fmt(registered.pendingCut)}</b></div>
-           <div><span>CORTADO · AGUARDANDO SUBLIMAÇÃO</span><b>{fmt(registered.awaitingSublimation)}</b></div>
-           <div><span>NA LISTA · PRONTO PARA COSTURA</span><b>{fmt(registered.listed)}</b></div>
-           <div><span>ENVIADO À COSTURA</span><b>{fmt(registered.sent)}</b></div>
-           <div><span>AINDA NA COSTURA</span><b>{fmt(registered.sewing)}</b></div>
-           <div><span>FALTA ENVIAR À COSTURA</span><b>{fmt(registered.pendingToSewing)}</b></div>
+           <div><span>✂️ FALTA CORTAR</span><b>{fmt(registered.pendingCut)}</b></div>
+           <div><span>🎨 AINDA NÃO ENTROU NA LISTA · AGUARDANDO SUBLIMAÇÃO</span><b>{fmt(registered.awaitingSublimation)}</b></div>
+           <div><span>📋 ESTÁ NA LISTA · AGUARDANDO COSTURA</span><b>{fmt(registered.listed)}</b></div>
+           <div><span>🧵 ESTÁ COM A COSTUREIRA</span><b>{fmt(registered.sewing)}</b></div>
+           <div><span>📦 VOLTOU · AGUARDANDO SEPARAÇÃO</span><b>{fmt(registered.returned)}</b></div>
           </div>
          </div>}
          {open&&<div className="order-details">
