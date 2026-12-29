@@ -209,6 +209,7 @@ export function subscribeToWorkspaceData(workspaceId,onData,onStatus){
   if(!supabase||!workspaceId) return ()=>{};
   let alive=true;
   let loading=false;
+  let polling=false;
   let lastVersion='';
   const loadFull=async()=>{
     if(loading)return;
@@ -224,6 +225,8 @@ export function subscribeToWorkspaceData(workspaceId,onData,onStatus){
     }
   };
   const poll=async()=>{
+    if(!alive||polling||loading)return;
+    polling=true;
     try{
       const {data,error}=await supabase.rpc('get_workneo_workspace_version',{p_workspace_id:workspaceId});
       if(error)throw error;
@@ -233,9 +236,12 @@ export function subscribeToWorkspaceData(workspaceId,onData,onStatus){
       onStatus?.('SUBSCRIBED');
     }catch(error){
       if(alive)onStatus?.('CHANNEL_ERROR',error);
+    }finally{
+      polling=false;
     }
   };
   loadFull().then(()=>onStatus?.('SUBSCRIBED')).catch(error=>onStatus?.('CHANNEL_ERROR',error));
-  const timer=setInterval(poll,10000);
+  // Verifica a versão remota a cada 5 segundos sem empilhar consultas.
+  const timer=setInterval(poll,5000);
   return ()=>{alive=false;clearInterval(timer)};
 }
