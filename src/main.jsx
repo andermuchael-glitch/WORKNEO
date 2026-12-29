@@ -171,8 +171,9 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
      return true;
    }).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
  },[reports,filters.listId,filters.costureira,filters.startDate,filters.endDate,filters.product,search]);
- const pendingSeparationReturns=useMemo(()=>separationReturns.filter(x=>!x.archived),[separationReturns]);
- const archivedSeparationReturns=useMemo(()=>separationReturns.filter(x=>x.archived),[separationReturns]);
+ const directSeparationEntries=useMemo(()=>[...registeredProgress.values()].flatMap(order=>order.rows.filter(row=>row.directToSeparation&&row.listed>0).map(row=>{const completed=row.separationCompleted>=row.listed;return {key:'direct-'+normalizeOrderProgress(order.orderNumber)+'-'+normalizeOrderProgress(row.product),date:'',product:row.product,color:row.color,pedido:order.orderNumber,qty:row.listed,costureira:'—',listName:'Pedido PDF',archived:completed,direct:true}})),[registeredProgress]);
+ const pendingSeparationReturns=useMemo(()=>[...separationReturns.filter(x=>!x.archived),...directSeparationEntries.filter(x=>!x.archived)],[separationReturns,directSeparationEntries]);
+ const archivedSeparationReturns=useMemo(()=>[...separationReturns.filter(x=>x.archived),...directSeparationEntries.filter(x=>x.archived)],[separationReturns,directSeparationEntries]);
  const total=rows.reduce((s,r)=>s+Number(r.sewingQty||0),0);
  const pendingTotal=filteredPending.reduce((s,r)=>s+r.pending,0);
  const sentByKey=useMemo(()=>{
