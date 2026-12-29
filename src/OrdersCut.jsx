@@ -124,7 +124,7 @@ export default function OrdersCut({workspace,session,setMessage,reports=[]}){
   const total=rows.reduce((n,row)=>n+row.quantity,0),cut=rows.reduce((n,row)=>n+Math.min(row.quantity,row.cut),0),sent=rows.reduce((n,row)=>n+row.sent,0),returned=rows.reduce((n,row)=>n+row.returned,0),inSewing=rows.reduce((n,row)=>n+row.inSewing,0),pending=rows.reduce((n,row)=>n+(row.sewingRequired?row.pending:0),0),completed=rows.reduce((n,row)=>n+row.completed,0),advanced=rows.reduce((n,row)=>n+row.advanced,0),sewingTotal=rows.reduce((n,row)=>n+(row.sewingRequired?row.quantity:0),0),sewingPercent=sewingTotal?sent/sewingTotal*100:0,cutPercent=total?cut/total*100:0;
   return {rows,total,cut,sent,returned,inSewing,pending,completed,advanced,percent:total?advanced/total*100:0,cutPercent,sewingTotal,sewingPercent,currentlyInSewingPercent:sewingTotal?inSewing/sewingTotal*100:0};
  },[current,productionByOrderProduct]);
- const isDirectItem=item=>{const v=normalizeMatch((item.product_code||'')+' '+(item.product_name||''));return v.includes('PCOPO')||v.includes('PORTACOPOS')||v.includes('MPAD')||v.includes('MOUSEPAD')||v.includes('TOA')||v.includes('TOALHADEBANHO')};
+ const isDirectItem=item=>{const code=normalizeMatch(item.product_code||'');const name=normalizeMatch(item.product_name||'');return code==='PCOPO'||name.includes('PORTACOPOS')||code.startsWith('MPAD')||name.includes('MOUSEPAD')||code==='TOA'||name.includes('TOALHADEBANHO')};
  const forwardDirectToSeparation=async item=>{
   const amount=Math.min(Number(item.quantity)||0,Math.max(0,Number(item.cut_quantity||0)+Number(item.legacy_cut_quantity||0)));
   const sublimator=String(directSublimator[item.id]||'').trim();
@@ -147,7 +147,7 @@ export default function OrdersCut({workspace,session,setMessage,reports=[]}){
   if(existing?.length){setMessage('O pedido '+pdfOrderNo+' já existe em Pedidos e Corte. Selecione o pedido existente para evitar duplicação.');setBusy(false);return}
   const {data,error}=await supabase.from('workneo_orders').insert({workspace_id:workspace.workspace_id,order_number:pdfOrderNo.trim(),customer_name:pdfCustomer.trim()||null,source:'pdf',created_by:session.user.id}).select().single();
   if(error){setMessage('Não foi possível criar o pedido: '+error.message);setBusy(false);return}
-  const rows=pdfItems.map(i=>({order_id:data.id,product_code:i.code||null,product_name:i.name.trim(),color:'SEM COR',quantity:Number(i.quantity),sewing_required:i.code==='TOA'?false:true,legacy_cut_quantity:0}));
+  const rows=pdfItems.map(i=>({order_id:data.id,product_code:i.code||null,product_name:i.name.trim(),color:'SEM COR',quantity:Number(i.quantity),sewing_required:(i.code==='TOA'||i.code==='PCOPO'||String(i.code||'').startsWith('MPAD'))?false:true,legacy_cut_quantity:0}));
   const saved=await supabase.from('workneo_order_items').insert(rows);
   if(saved.error){setMessage('Pedido criado, mas houve falha ao salvar os produtos: '+saved.error.message);setBusy(false);return}
   setSelected(data.id);setPdfFile(null);setPdfText('');setPdfOrderNo('');setPdfCustomer('');setPdfItems([]);await load();
