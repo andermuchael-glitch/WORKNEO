@@ -368,7 +368,7 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
         const sent=Math.min(row.quantity,row.sent);
         const missing=row.sewingRequired?Math.max(0,row.quantity-sent):0;
         const done=!row.sewingRequired||missing===0;
-        const situation=row.awaitingSublimation>0?'AGUARDANDO SUBLIMAÇÃO':row.directToSeparation?(row.awaitingSeparation>0?'AGUARDANDO SEPARAÇÃO':'✓ SEPARAÇÃO CONCLUÍDA'):row.sewing>0?'NA COSTURA':row.returned>0?'EM SEPARAÇÃO':done?'✓ COMPLETO':'AGUARDANDO COSTURA';
+        const situations=[];if(row.awaitingSublimation>0)situations.push(fmt(row.awaitingSublimation)+' AGUARDANDO SUBLIMAÇÃO');if(row.directToSeparation){if(row.awaitingSeparation>0)situations.push(fmt(row.awaitingSeparation)+' AGUARDANDO SEPARAÇÃO');if(row.separationCompleted>0)situations.push(fmt(row.separationCompleted)+' SEPARAÇÃO CONCLUÍDA')}else{if(row.listed>0)situations.push(fmt(row.listed)+' AGUARDANDO COSTURA');if(row.sewing>0)situations.push(fmt(row.sewing)+' NA COSTURA');if(row.returned>0)situations.push(fmt(row.returned)+' EM SEPARAÇÃO')}const situation=situations.join(' · ')||(done?'✓ COMPLETO':'AGUARDANDO COSTURA');
         return <tr key={row.product+'-'+i}><td><b>{row.product}</b><small>{row.code||''}</small></td><td>{fmt(row.quantity)}</td><td><b>{fmt(sent)}</b></td><td><b style={{color:missing>0?'#f59e0b':'#16a36a'}}>{fmt(missing)}</b></td><td><strong style={{color:row.awaitingSublimation>0||row.awaitingSeparation>0?'#f59e0b':'#16a36a'}}>{situation}</strong></td></tr>;
        })}</tbody></table></div>
       </div>;
