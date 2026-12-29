@@ -92,11 +92,13 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
     const manualCut=Math.max(0,n(item.legacy_cut_quantity)+n(item.cut_quantity));
     const cut=Math.min(requested,Math.max(manualCut,completedAtList));
     const explicitSublimated=Math.max(0,n(item.sublimated_quantity));
-    const sublimated=Math.min(cut,Math.max(explicitSublimated,completedAtList));
+    const sublimated=Math.min(requested,Math.max(explicitSublimated,completedAtList));
     const pendingCut=Math.max(0,requested-cut);
-    const awaitingSublimation=Math.max(0,cut-sublimated);
+    // Tudo que ainda não entrou na Lista fica aguardando sublimação.
+    // A quantidade na Lista aguarda relatório/envio à costura.
+    const awaitingSublimation=Math.max(0,requested-sublimated);
     const sewingRequired=item.sewing_required!==false;
-    const pendingToSewing=sewingRequired?Math.max(0,requested-sent):0;
+    const pendingToSewing=sewingRequired?listed:0;
     return {product:item.product_name,code:item.product_code||'',color:item.color||'—',quantity:requested,cut,sublimated,listed,pendingCut,awaitingSublimation,sent,sewing,returned,sewingRequired,pendingToSewing,percentCut:requested?cut/requested*100:0,percentSublimated:requested?sublimated/requested*100:0};
    });
    const total=rows.reduce((sum,row)=>sum+row.quantity,0),cut=rows.reduce((sum,row)=>sum+row.cut,0),sublimated=rows.reduce((sum,row)=>sum+row.sublimated,0),pendingCut=rows.reduce((sum,row)=>sum+row.pendingCut,0),awaitingSublimation=rows.reduce((sum,row)=>sum+row.awaitingSublimation,0),listed=rows.reduce((sum,row)=>sum+row.listed,0),pendingToSewing=rows.reduce((sum,row)=>sum+row.pendingToSewing,0),sent=rows.reduce((sum,row)=>sum+row.sent,0),sewing=rows.reduce((sum,row)=>sum+row.sewing,0),sewingTotal=rows.reduce((sum,row)=>sum+(row.sewingRequired?row.quantity:0),0);
@@ -280,7 +282,7 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
    const sentTotal=[...sentByProduct.values()].reduce((sum,qty)=>sum+qty,0);
    return {daily,products,period:products.map(product=>({product,qty:period.get(product)||0,pending:pendingByProduct.get(product)||0,sent:sentByProduct.get(product)||0})),total:pendingTotal+sentTotal,pendingTotal,sentTotal};
  },[lists,reports,filters.startDate,filters.endDate,filters.costureira,filters.listId,filters.product,filters.sublimador]);
- const statusFor=o=>{const registered=registeredProgress.get(normalizeOrderProgress(o.pedido));if(registered?.pendingCut>0)return'AGUARDANDO CORTE';if(registered?.awaitingSublimation>0)return'AGUARDANDO SUBLIMAÇÃO';if(o.sewing>0)return o.pending>0?'PARCIAL':'NA COSTURA';if(registered&&registered.total>0&&registered.sublimated>=registered.total)return'SUBLIMADO';return o.pending>0?'PENDENTE':'RETORNADO'};
+ const statusFor=o=>{const registered=registeredProgress.get(normalizeOrderProgress(o.pedido));if(o.returned>0)return'EM SEPARAÇÃO';if(o.sewing>0)return'NA COSTURA';if(registered?.listed>0)return'AGUARDANDO COSTURA';if(registered?.awaitingSublimation>0)return'AGUARDANDO SUBLIMAÇÃO';return o.pending>0?'AGUARDANDO COSTURA':'CONCLUÍDO'};
  const setFilter=(patch)=>setFilters({...filters,...patch});
  const resetFilters=()=>setFilters({startDate:'',endDate:'',costureira:share.share_type==='seamstress'?(share.costureira||''):'',product:'',sublimador:'',listId:share.share_type==='list'?(share.list_id||''):'',search:'',onlySewing:false});
  const scrollTo=id=>document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'});
@@ -377,7 +379,7 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
           </div>
          </div>}
          {open&&<div className="order-details">
-           {registered&&<div className="detail-block"><h3>📋 Corte e sublimação do pedido cadastrado</h3><div className="table-wrap compact"><table><thead><tr><th>PRODUTO</th><th>PEDIDO (PDF)</th><th>CORTADO</th><th>FALTA PRODUZIR / ENTRAR NA LISTA</th><th>AGUARDANDO SUBLIMAÇÃO</th><th>NA LISTA · PRONTO PARA COSTURA</th><th>ENVIADO À COSTURA</th><th>NA COSTURA</th><th>RETORNOU</th><th>FALTA ENVIAR À COSTURA</th><th>STATUS</th></tr></thead><tbody>{registered.rows.map((r,i)=><tr key={r.product+'-'+i}><td><b>{r.product}</b><small>{r.code}{r.color!=='—'?' · '+r.color:''}</small></td><td>{fmt(r.quantity)}</td><td>{fmt(r.cut)}</td><td><b style={{color:r.pendingCut>0?'#dc6b35':'#16a36a'}}>{fmt(r.pendingCut)}</b></td><td>{fmt(r.awaitingSublimation)}</td><td><b>{fmt(r.listed)}</b></td><td>{fmt(r.sent)}</td><td><b>{fmt(r.sewing)}</b></td><td>{fmt(r.returned)}</td><td><b style={{color:r.pendingToSewing>0?'#dc6b35':'#16a36a'}}>{fmt(r.pendingToSewing)}</b></td><td>{r.pendingCut>0?'PENDENTE DE PRODUÇÃO / LISTA':r.awaitingSublimation>0?'AGUARDANDO SUBLIMAÇÃO':r.listed>0?'NA LISTA · AGUARDANDO COSTURA':r.sewing>0?'NA COSTURA':r.returned>0?'RETORNADO':r.sublimated>0?'SUBLIMADO':'AGUARDANDO CORTE'}</td></tr>)}</tbody></table></div></div>}
+           {registered&&<div className="detail-block"><h3>📋 Corte e sublimação do pedido cadastrado</h3><div className="table-wrap compact"><table><thead><tr><th>PRODUTO</th><th>PEDIDO (PDF)</th><th>CORTADO</th><th>FALTA CORTAR</th><th>AGUARDANDO SUBLIMAÇÃO (FORA DA LISTA)</th><th>AGUARDANDO COSTURA (NA LISTA)</th><th>ENVIADO À COSTURA</th><th>NA COSTURA</th><th>EM SEPARAÇÃO (RETORNOU)</th><th>FALTA ENVIAR À COSTURA</th><th>STATUS</th></tr></thead><tbody>{registered.rows.map((r,i)=><tr key={r.product+'-'+i}><td><b>{r.product}</b><small>{r.code}{r.color!=='—'?' · '+r.color:''}</small></td><td>{fmt(r.quantity)}</td><td>{fmt(r.cut)}</td><td><b style={{color:r.pendingCut>0?'#dc6b35':'#16a36a'}}>{fmt(r.pendingCut)}</b></td><td>{fmt(r.awaitingSublimation)}</td><td><b>{fmt(r.listed)}</b></td><td>{fmt(r.sent)}</td><td><b>{fmt(r.sewing)}</b></td><td>{fmt(r.returned)}</td><td><b style={{color:r.pendingToSewing>0?'#dc6b35':'#16a36a'}}>{fmt(r.pendingToSewing)}</b></td><td>{[r.awaitingSublimation>0?fmt(r.awaitingSublimation)+' aguardando sublimação':'',r.listed>0?fmt(r.listed)+' aguardando costura':'',r.sewing>0?fmt(r.sewing)+' na costura':'',r.returned>0?fmt(r.returned)+' em separação':''].filter(Boolean).join(' · ')||'Todas as peças encaminhadas'}</td></tr>)}</tbody></table></div></div>}
            <div className="order-view-switch" role="group" aria-label="Modo de visualização do pedido"><button type="button" className={orderViewMode==='totals'?'active':''} onClick={()=>setOrderViewMode('totals')}>🔢 TOTAL DE PEÇAS</button><button type="button" className={orderViewMode==='colors'?'active':''} onClick={()=>setOrderViewMode('colors')}>🎨 VER POR COR</button></div>
            <div className="detail-grid"><div><span>TOTAL ENVIADO À COSTURA</span><b>{fmt(order.sent)}</b></div><div><span>AINDA NA COSTURA</span><b>{fmt(order.sewing)}</b></div><div><span>RETORNOU</span><b>{fmt(order.returned)}</b></div><div><span>PENDENTE DE ENVIO</span><b>{fmt(order.pending)}</b></div>{orderViewMode==='colors'&&<div><span>CORES</span><b>{[...order.colors].join(', ')||'—'}</b></div>}</div>
            {orderViewMode==='totals'?<div className="detail-block"><h3>📦 Produtos consolidados — sem separar por cor</h3><div className="table-wrap compact"><table><thead><tr><th>PRODUTO</th><th>ENVIADO À COSTURA</th><th>RETORNOU</th><th>AINDA NA COSTURA</th><th>PENDENTE DE ENVIO</th><th>TOTAL DO PEDIDO</th></tr></thead><tbody>{productTotals.map((r,i)=><tr key={r.product+'-'+i}><td><b>{r.product}</b></td><td>{fmt(r.sent)}</td><td>{fmt(r.returned)}</td><td><b>{fmt(r.sewing)}</b></td><td>{fmt(r.pending)}</td><td><b>{fmt(r.sent+r.pending)}</b></td></tr>)}</tbody></table></div></div>:order.sentRows.length>0&&<div className="detail-block"><h3>✓ Enviado para Costura — detalhado por cor</h3><div className="table-wrap compact"><table><thead><tr><th>PRODUTO</th><th>ENVIADO</th><th>RETORNOU</th><th>NA COSTURA</th><th>COR</th><th>COSTUREIRA</th><th>DATA</th></tr></thead><tbody>{order.sentRows.map((r,i)=><tr key={i}><td>{r.product}</td><td>{fmt(r.qty)}</td><td>{fmt(r.returnedQty)}</td><td><b>{fmt(r.sewingQty)}</b></td><td>{r.color||'—'}</td><td>{r.costureira||'—'}</td><td>{fmtDate(r.date)}</td></tr>)}</tbody></table></div></div>}
@@ -427,7 +429,7 @@ const[desktopView,setDesktopView]=useState(()=>{try{return localStorage.getItem(
 useEffect(()=>{try{localStorage.setItem('workneo-android-view',desktopView?'desktop':'mobile')}catch{}},[desktopView]);
 const quickLaunchRequested=useMemo(()=>new URLSearchParams(window.location.search).get('quickLaunch')==='1',[]);
 const[quickLaunchOpen,setQuickLaunchOpen]=useState(()=>new URLSearchParams(window.location.search).get('quickLaunch')==='1');
-const[tab,setTab]=useState('listas'),[lists,setLists]=useState(()=>removeEmptyListsOnLoad(read(LISTS_KEY)).cleaned),[reports,setReports]=useState(()=>read(REPORTS_KEY)),[sendControlOpen,setSendControlOpen]=useState(false),[returnControlOpen,setReturnControlOpen]=useState(false),[separationOrderSearch,setSeparationOrderSearch]=useState(''),[returnSortOrder,setReturnSortOrder]=useState('newest'),[returnQty,setReturnQty]=useState({}),[expandedSeamstress,setExpandedSeamstress]=useState(''),[expandedSeamstressMetric,setExpandedSeamstressMetric]=useState('sent'),[showArchivedSeparation,setShowArchivedSeparation]=useState(false);
+const[tab,setTab]=useState('listas'),[lists,setLists]=useState(()=>removeEmptyListsOnLoad(read(LISTS_KEY)).cleaned),[reports,setReports]=useState(()=>read(REPORTS_KEY)),[sendControlOpen,setSendControlOpen]=useState(false),[returnControlOpen,setReturnControlOpen]=useState(false),[separationOrderSearch,setSeparationOrderSearch]=useState(''),[returnSortOrder,setReturnSortOrder]=useState('newest'),[returnQty,setReturnQty]=useState({}),[expandedSeamstress,setExpandedSeamstress]=useState(''),[expandedSeamstressMetric,setExpandedSeamstressMetric]=useState('sent'),[showArchivedSeparation,setShowArchivedSeparation]=useState(false),[selectedSeparationBatch,setSelectedSeparationBatch]=useState('');
 const[session,setSession]=useState(null),[workspace,setWorkspace]=useState(null),[registeredOrders,setRegisteredOrders]=useState([]),[teamMembers,setTeamMembers]=useState([]),[teamEmail,setTeamEmail]=useState(''),[teamName,setTeamName]=useState(''),[authLoading,setAuthLoading]=useState(isSupabaseConfigured),[authMode,setAuthMode]=useState('login'),[authEmail,setAuthEmail]=useState(''),[authPassword,setAuthPassword]=useState(''),[authBusy,setAuthBusy]=useState(false),[syncStatus,setSyncStatus]=useState(isSupabaseConfigured?'aguardando login':'local');
 const shareToken=useMemo(()=>new URLSearchParams(window.location.search).get('acompanhamento')||'',[]);
 const[publicShare,setPublicShare]=useState(null),[publicShareLoading,setPublicShareLoading]=useState(Boolean(shareToken)),[publicShareError,setPublicShareError]=useState('');
@@ -829,6 +831,62 @@ const restoreSeparationReturn=(reportId,returnId)=>{
  saveReports(reports.map(r=>r.id!==reportId?r:{...r,returns:(r.returns||[]).map(ret=>ret.id!==returnId?ret:{...ret,archived:false,archivedAt:null,archivedBy:null}),updatedAt:now}));
  setMessage('Retorno devolvido para a fila de SEPARAÇÃO.');
 };
+const separationBatchOptions=useMemo(()=>{
+ const map=new Map();
+ for(const r of reports){
+  const date=String(r.date||'').slice(0,10),costureira=String(r.costureira||'').trim();
+  if(!date||!costureira)continue;
+  const key=date+'|'+costureira;
+  const old=map.get(key)||{key,date,costureira,pending:0,returned:0};
+  for(const item of r.items||[]){
+   old.pending+=Math.max(0,n(item.qty)-returnedQtyFor(r,item));
+  }
+  for(const ret of r.returns||[])if(!ret.archived)old.returned+=(ret.items||[]).reduce((sum,x)=>sum+n(x.qty),0);
+  map.set(key,old);
+ }
+ return [...map.values()].filter(x=>x.pending>0||x.returned>0).sort((a,b)=>b.date.localeCompare(a.date)||a.costureira.localeCompare(b.costureira));
+},[reports]);
+const returnWholeSeparationBatch=()=>{
+ const [date,costureira]=String(selectedSeparationBatch||'').split('|');
+ if(!date||!costureira){setMessage('Selecione a data e a costureira do lote.');return}
+ const matches=reports.filter(r=>String(r.date||'').slice(0,10)===date&&String(r.costureira||'').trim()===costureira);
+ const pending=matches.reduce((sum,r)=>sum+(r.items||[]).reduce((sub,item)=>sub+Math.max(0,n(item.qty)-returnedQtyFor(r,item)),0),0);
+ if(!pending){setMessage('Este lote não tem peças pendentes de retorno.');return}
+ if(!confirm('Registrar o retorno de TODAS as '+fmt(pending)+' peças ainda na costura deste lote ('+fmtDate(date)+' · '+costureira+')?'))return;
+ const now=new Date().toISOString(),a=actor(),updatedReports=reports.map(r=>{
+  if(!matches.some(x=>x.id===r.id))return r;
+  const returnedItems=[];
+  const items=(r.items||[]).map(item=>{
+   const remaining=Math.max(0,n(item.qty)-returnedQtyFor(r,item));
+   if(remaining>0)returnedItems.push({itemId:item.id,product:item.product,color:item.color||'SEM COR',pedido:item.pedido||'',qty:remaining});
+   return remaining>0?{...item,returnedQty:n(item.returnedQty)+remaining}:item;
+  });
+  return returnedItems.length?{...r,items,returns:[...(r.returns||[]),{id:uid(),date:now,createdBy:a,archived:false,items:returnedItems}],updatedAt:now}:r;
+ });
+ const nextLists=lists.map(list=>{
+  let changed=false;
+  const items=(list.items||[]).map(item=>{
+   let add=0;
+   for(const r of matches)if(r.listId===list.id)for(const ri of (r.items||[]))if(ri.id===item.id)add+=Math.max(0,n(ri.qty)-returnedQtyFor(r,ri));
+   if(!add)return item;
+   changed=true;return {...item,separacaoQty:n(item.separacaoQty??item.qty)+add};
+  });
+  return changed?{...list,items}:list;
+ });
+ saveLists(nextLists);saveReports(updatedReports);
+ setMessage('Lote colocado em separação: '+fmt(pending)+' peças de '+costureira+'.');
+};
+const archiveWholeSeparationBatch=()=>{
+ const [date,costureira]=String(selectedSeparationBatch||'').split('|');
+ if(!date||!costureira){setMessage('Selecione a data e a costureira do lote.');return}
+ const targets=reports.filter(r=>String(r.date||'').slice(0,10)===date&&String(r.costureira||'').trim()===costureira&&(r.returns||[]).some(ret=>!ret.archived));
+ const count=targets.reduce((sum,r)=>sum+(r.returns||[]).filter(ret=>!ret.archived).length,0);
+ if(!count){setMessage('Não há retornos pendentes de arquivamento neste lote.');return}
+ if(!confirm('Arquivar todos os '+count+' retornos deste lote ('+fmtDate(date)+' · '+costureira+')? O histórico será preservado.'))return;
+ const a=actor(),now=new Date().toISOString(),ids=new Set(targets.map(r=>r.id));
+ saveReports(reports.map(r=>!ids.has(r.id)?r:{...r,returns:(r.returns||[]).map(ret=>ret.archived?ret:{...ret,archived:true,archivedAt:now,archivedBy:a}),updatedAt:now}));
+ setMessage('Lote arquivado. O histórico continua disponível em ARQUIVADOS.');
+};
 
 const totalReport=reportList?reportList.items.reduce((s,x)=>s+Math.min(n(sendQty[x.id]),n(x.qty)),0):0;
 const totals=useMemo(()=>{const m={};for(const r of reports)m[r.costureira]=(m[r.costureira]||0)+r.items.reduce((s,x)=>s+n(x.qty),0);return m},[reports]);
@@ -907,6 +965,16 @@ return <div className={"app "+(desktopView?"desktop-view":"mobile-view")}><heade
  <div className="section-head">
   <div><h2>📦 SEPARAÇÃO · RETORNOS DA COSTURA</h2><p>Aqui ficam visíveis as peças que <b>voltaram da costura</b>. Confira fisicamente, faça a conferência e depois arquive. Arquivar não apaga o histórico nem reduz o saldo disponível para um novo envio.</p></div>
   <div className="big-number">{fmt(separationEntries.reduce((s,x)=>s+x.qty,0))}<small>peças aguardando conferência</small></div>
+ </div>
+ <div className="separation-batch panel" style={{margin:'14px 0',padding:16}}>
+  <h3>⚡ AÇÕES EM LOTE</h3>
+  <p>Escolha o dia em que as peças foram enviadas e a costureira. Assim você atualiza ou arquiva o lote inteiro de uma vez.</p>
+  <div className="form-grid" style={{gridTemplateColumns:'minmax(240px,1fr) auto auto',alignItems:'end'}}>
+   <label>DATA DO ENVIO · COSTUREIRA<select value={selectedSeparationBatch} onChange={e=>setSelectedSeparationBatch(e.target.value)}><option value="">Selecione um lote...</option>{separationBatchOptions.map(x=><option key={x.key} value={x.key}>{fmtDate(x.date)} · {x.costureira} · {fmt(x.pending)} na costura · {fmt(x.returned)} retornadas</option>)}</select></label>
+   <button type="button" className="primary" disabled={!selectedSeparationBatch||!separationBatchOptions.find(x=>x.key===selectedSeparationBatch)?.pending} onClick={returnWholeSeparationBatch}>↩ COLOCAR LOTE TODO EM SEPARAÇÃO</button>
+   <button type="button" className="secondary-action" disabled={!selectedSeparationBatch||!separationBatchOptions.find(x=>x.key===selectedSeparationBatch)?.returned} onClick={archiveWholeSeparationBatch}>✓ ARQUIVAR LOTE TODO</button>
+  </div>
+  <small>O retorno em lote registra todas as peças ainda pendentes daquele envio. O arquivamento apenas conclui a conferência; não apaga o histórico.</small>
  </div>
  <div className="separation-toolbar">
   <div className="separation-stat"><span>RETORNOS PENDENTES</span><b>{separationEntries.length}</b></div>
