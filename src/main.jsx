@@ -23,7 +23,7 @@ const removeEmptyListsOnLoad=raw=>{
 };
 
 const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
-const isDirectToSeparation=item=>{const code=norm(item?.product_code||item?.code||'').replace(/[^A-Z0-9]/g,'');const product=norm(item?.product_name||item?.product||'').replace(/[^A-Z0-9]/g,'');return code==='PCOPO'||code==='MPAD'||product.includes('PORTACOPOS')||product.includes('MOUSEPAD')};
+const isDirectToSeparation=item=>{const code=norm(item?.product_code||item?.code||'').replace(/[^A-Z0-9]/g,'');const product=norm(item?.product_name||item?.product||'').replace(/[^A-Z0-9]/g,'');return code==='PCOPO'||code==='MPAD'||code==='MPADGE'||code==='MPADGG'||code==='TOA'||product.includes('PORTACOPOS')||product.includes('MOUSEPAD')||product==='TOALHADEBANHO'};
 const isNoColorProduct=item=>{const code=norm(item?.product_code||item?.code||'').replace(/[^A-Z0-9]/g,'');const product=norm(item?.product_name||item?.product||'').replace(/[^A-Z0-9]/g,'');return code==='PCOPO'||code==='MPAD'||code==='TOA'||product.includes('PORTACOPOS')||product.includes('MOUSEPAD')||product.includes('TOALHA');};
 const read=(k,f=[])=>{try{const v=JSON.parse(localStorage.getItem(k)||'null');return Array.isArray(v)?v:f}catch{return f}};
 const QUICK_LAUNCH_PREFS_KEY='workneo-quick-launch-prefs-v1';
@@ -878,8 +878,9 @@ const separationEntries=useMemo(()=>{
      }
    }
  }
+ for(const order of registeredOrders||[]){for(const item of order.workneo_order_items||[]){if(!isDirectToSeparation(item))continue;const cut=Math.min(n(item.quantity),n(item.legacy_cut_quantity)+n(item.cut_quantity));const completed=Math.min(cut,n(item.separation_completed_quantity));const pending=Math.max(0,cut-completed);if(pending>0)out.push({key:'direct-'+item.id,orderItemId:item.id,direct:true,product:item.product_name||'—',color:'SEM COR',pedido:order.order_number||'—',qty:pending,date:order.created_at||'',costureira:item.sublimator||'—',listName:'PEDIDOS E CORTE',separationBalance:pending,createdBy:{}})}}
  return out.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
-},[reports,lists]);
+},[reports,lists,registeredOrders]);
 const archivedSeparationEntries=useMemo(()=>{
  const out=[];
  for(const r of reports){
@@ -890,13 +891,15 @@ const archivedSeparationEntries=useMemo(()=>{
      }
    }
  }
+ for(const order of registeredOrders||[]){for(const item of order.workneo_order_items||[]){if(!isDirectToSeparation(item))continue;const completed=Math.min(n(item.quantity),n(item.separation_completed_quantity));if(completed>0)out.push({key:'direct-archived-'+item.id,orderItemId:item.id,direct:true,product:item.product_name||'—',color:'SEM COR',pedido:order.order_number||'—',qty:completed,date:order.created_at||'',costureira:item.sublimator||'—',listName:'PEDIDOS E CORTE',archivedAt:item.separation_completed_at||'',archivedBy:{}})}}
  return out.sort((a,b)=>String(b.archivedAt||b.date||'').localeCompare(String(a.archivedAt||a.date||'')));
-},[reports]);
-const archiveSeparationReturn=(reportId,returnId)=>{
+},[reports,registeredOrders]);
+const archiveSeparationReturn=async(reportId,returnId)=>{
  const a=actor(),now=new Date().toISOString();
  saveReports(reports.map(r=>r.id!==reportId?r:{...r,returns:(r.returns||[]).map(ret=>ret.id!==returnId?ret:{...ret,archived:true,archivedAt:now,archivedBy:a}),updatedAt:now}));
  setMessage('Retorno conferido e arquivado na aba SEPARAÇÃO.');
 };
+const completeDirectSeparation=async(orderItemId,qty)=>{if(!supabase||!orderItemId)return;const order=registeredOrders.flatMap(o=>o.workneo_order_items||[]).find(i=>i.id===orderItemId);if(!order)return;const next=Math.min(n(order.quantity),n(order.separation_completed_quantity)+n(qty));const {error}=await supabase.from('workneo_order_items').update({separation_completed_quantity:next,separation_completed_at:new Date().toISOString()}).eq('id',orderItemId);if(error){setMessage('Não foi possível concluir a separação: '+error.message);return}setRegisteredOrders(prev=>prev.map(o=>({...o,workneo_order_items:(o.workneo_order_items||[]).map(i=>i.id===orderItemId?{...i,separation_completed_quantity:next,separation_completed_at:new Date().toISOString()}:i)})));setMessage('Separação concluída. Item registrado no pedido e removido da fila pendente.');};
 const restoreSeparationReturn=(reportId,returnId)=>{
  const now=new Date().toISOString();
  saveReports(reports.map(r=>r.id!==reportId?r:{...r,returns:(r.returns||[]).map(ret=>ret.id!==returnId?ret:{...ret,archived:false,archivedAt:null,archivedBy:null}),updatedAt:now}));
@@ -1052,7 +1055,7 @@ return <div className={"app "+(desktopView?"desktop-view":"mobile-view")}><heade
   <div className="separation-stat"><span>PEÇAS</span><b>{fmt(separationEntries.reduce((s,x)=>s+x.qty,0))}</b></div>
   <button className="secondary-action" onClick={()=>setShowArchivedSeparation(v=>!v)}>{showArchivedSeparation?'OCULTAR ARQUIVADOS':'VER ARQUIVADOS ('+archivedSeparationEntries.length+')'}</button>
  </div>
- {separationEntries.length===0?<div className="empty"><h3>SEPARAÇÃO LIVRE</h3><p>Nenhum retorno aguardando conferência.</p>{archivedSeparationEntries.length>0&&!showArchivedSeparation&&<button className="secondary-action" onClick={()=>setShowArchivedSeparation(true)}>VER HISTÓRICO ARQUIVADO</button>}</div>:<div className="table-wrap separation-table"><table><thead><tr><th>DATA</th><th>PRODUTO</th><th>COR</th><th>PEDIDO</th><th>QTD. RETORNO</th><th>COSTUREIRA</th><th>LISTA</th><th>SEPARAÇÃO ATUAL</th><th>CONFERÊNCIA</th></tr></thead><tbody>{separationEntries.map(x=><tr key={x.key}><td>{fmtDate(x.date)}</td><td><b>{x.product}</b></td><td>{x.color}</td><td>{x.pedido}</td><td><strong>{fmt(x.qty)}</strong></td><td>{x.costureira}</td><td>{x.listName}</td><td><b>{fmt(x.separationBalance)}</b></td><td><button className="primary small-action" onClick={()=>archiveSeparationReturn(x.reportId,x.returnId)}>✓ CONFERIDO · ARQUIVAR</button></td></tr>)}</tbody></table></div>}
+ {separationEntries.length===0?<div className="empty"><h3>SEPARAÇÃO LIVRE</h3><p>Nenhum retorno aguardando conferência.</p>{archivedSeparationEntries.length>0&&!showArchivedSeparation&&<button className="secondary-action" onClick={()=>setShowArchivedSeparation(true)}>VER HISTÓRICO ARQUIVADO</button>}</div>:<div className="table-wrap separation-table"><table><thead><tr><th>DATA</th><th>PRODUTO</th><th>COR</th><th>PEDIDO</th><th>QTD. RETORNO</th><th>COSTUREIRA</th><th>LISTA</th><th>SEPARAÇÃO ATUAL</th><th>CONFERÊNCIA</th></tr></thead><tbody>{separationEntries.map(x=><tr key={x.key}><td>{fmtDate(x.date)}</td><td><b>{x.product}</b></td><td>{x.color}</td><td>{x.pedido}</td><td><strong>{fmt(x.qty)}</strong></td><td>{x.costureira}</td><td>{x.listName}</td><td><b>{fmt(x.separationBalance)}</b></td><td><button className="primary small-action" onClick={()=>x.direct?completeDirectSeparation(x.orderItemId,x.qty):archiveSeparationReturn(x.reportId,x.returnId)}>✓ CONFERIDO · ARQUIVAR</button></td></tr>)}</tbody></table></div>}
  {showArchivedSeparation&&<div className="archived-separation"><div className="section-head"><div><h3>ARQUIVADOS · HISTÓRICO DE CONFERÊNCIA</h3><p>Os registros continuam preservados para consulta.</p></div></div>{archivedSeparationEntries.length===0?<div className="empty">Nenhum retorno arquivado.</div>:<div className="table-wrap separation-table"><table><thead><tr><th>ARQUIVADO EM</th><th>DATA DO RETORNO</th><th>PRODUTO</th><th>COR</th><th>PEDIDO</th><th>QTD.</th><th>COSTUREIRA</th><th></th></tr></thead><tbody>{archivedSeparationEntries.map(x=><tr key={x.key}><td>{fmtDate(String(x.archivedAt||'').slice(0,10))}</td><td>{fmtDate(x.date)}</td><td>{x.product}</td><td>{x.color}</td><td>{x.pedido}</td><td><b>{fmt(x.qty)}</b></td><td>{x.costureira}</td><td><button className="secondary-action small-action" onClick={()=>restoreSeparationReturn(x.reportId,x.returnId)}>↩ REABRIR</button></td></tr>)}</tbody></table></div>}</div>}
 </section>
 <section className="panel separation-flow"><div className="section-head"><div><h3>FLUXO DA PRODUÇÃO</h3><p>O retorno entra na SEPARAÇÃO e não volta para a LISTA. Depois de conferido, o registro pode ser arquivado.</p></div></div><div className="flow-cards"><div><b>LISTA</b><span>saldo original</span></div><div>→</div><div><b>SEPARAÇÃO</b><span>retornos conferíveis</span></div><div>→</div><div><b>COSTURA</b><span>novo envio</span></div><div>→</div><div><b>RETORNO</b><span>volta para separação</span></div></div></section>
