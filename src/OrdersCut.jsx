@@ -174,7 +174,7 @@ export default function OrdersCut({workspace,session,setMessage,reports=[]}){
   const remaining=Math.max(0,Number(item.quantity)-already);
   if(value<=0||value>remaining){setMessage('Informe uma quantidade maior que zero e até '+fmt(remaining)+'.');return}
   setBusy(true);
-  const nextCut=Number(item.cut_quantity||0)+value;const direct=isDirectItem(item);const patch={cut_quantity:nextCut};if(direct){patch.sewing_required=false;patch.sublimated_quantity:Math.max(Number(item.sublimated_quantity||0),Number(item.legacy_cut_quantity||0)+nextCut);patch.direct_separation_quantity=Math.max(Number(item.direct_separation_quantity||0),Number(item.legacy_cut_quantity||0)+nextCut)}const {error}=await supabase.from('workneo_order_items').update(patch).eq('id',item.id);
+  const nextCut=Number(item.cut_quantity||0)+value;const direct=isDirectItem(item);const patch={cut_quantity:nextCut};if(direct){patch.sewing_required=false;patch.sublimated_quantity=Math.max(Number(item.sublimated_quantity||0),Number(item.legacy_cut_quantity||0)+nextCut);patch.direct_separation_quantity=Math.max(Number(item.direct_separation_quantity||0),Number(item.legacy_cut_quantity||0)+nextCut)}const {error}=await supabase.from('workneo_order_items').update(patch).eq('id',item.id);
   if(error)setMessage(error.message);else{setCutQty(v=>({...v,[item.id]:''}));await load();setMessage('Corte concluído registrado: '+fmt(value)+' peça(s).')}
   setBusy(false);
  };
