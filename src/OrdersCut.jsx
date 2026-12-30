@@ -39,12 +39,13 @@ function parseOrderPdf(lines){
 
 const COLORS=['PRETO','ROYAL','MARINHO','VERMELHO','PINK','ROSA BEBÊ','VERDE','AMARELO','LILÁS','VERDE PALMEIRAS','BRANCO','CELESTE','LARANJA','VERDE ÁGUA','MARROM','CREME','BEGE','AZUL BEBÊ','CINZA'];
 const fmt=v=>Number(v||0).toLocaleString('pt-BR',{maximumFractionDigits:2});
-export default function OrdersCut({workspace,session,setMessage,reports=[],sublimadores=[]}){
+export default function OrdersCut({workspace,session,setMessage,reports=[],lists=[],sublimadores=[]}){
  const [orders,setOrders]=useState([]),[loading,setLoading]=useState(true),[orderNo,setOrderNo]=useState(''),[customer,setCustomer]=useState('');
  const [productCode,setProductCode]=useState(''),[productName,setProductName]=useState(''),[color,setColor]=useState(''),[qty,setQty]=useState(''),[sewing,setSewing]=useState('');
  const [selected,setSelected]=useState(''),[busy,setBusy]=useState(false),[cutQty,setCutQty]=useState({});
  const [directSublimator,setDirectSublimator]=useState({});
  const [directSublimatedAt,setDirectSublimatedAt]=useState({});
+ const [directProductionType,setDirectProductionType]=useState({});
  const [pdfFile,setPdfFile]=useState(null),[pdfText,setPdfText]=useState(''),[pdfOrderNo,setPdfOrderNo]=useState(''),[pdfCustomer,setPdfCustomer]=useState(''),[pdfBusy,setPdfBusy]=useState(false),[pdfItems,setPdfItems]=useState([]);
  const admin=['admin','administrator','administrador','owner'].includes(String(workspace?.role||'').trim().toLowerCase());
  const load=useCallback(async()=>{
@@ -98,6 +99,30 @@ export default function OrdersCut({workspace,session,setMessage,reports=[],subli
   }
   return map;
  },[reports]);
+ const listCutByOrderProduct=useMemo(()=>{
+  const map=new Map();
+  for(const list of lists||[]){
+   for(const item of list.items||[]){
+    const order=normalizeMatch(item.pedido),product=normalizeMatch(item.product);
+    if(!order||!product)continue;
+    const key=order+'|'+product;
+    map.set(key,(map.get(key)||0)+Math.max(0,Number(item.qty)||0));
+   }
+  }
+  return map;
+ },[lists]);
+ const listCutByItem=useMemo(()=>{
+  const allocated=new Map(),remaining=new Map();
+  if(!current)return allocated;
+  for(const item of current.workneo_order_items||[]){
+   const key=normalizeMatch(current.order_number)+'|'+normalizeMatch(item.product_name);
+   if(!remaining.has(key))remaining.set(key,Math.max(0,Number(listCutByOrderProduct.get(key)||0)));
+   const amount=Math.min(Math.max(0,Number(item.quantity)||0),remaining.get(key));
+   allocated.set(item.id,amount);
+   remaining.set(key,Math.max(0,remaining.get(key)-amount));
+  }
+  return allocated;
+ },[current,listCutByOrderProduct]);
  const currentProgress=useMemo(()=>{
   if(!current)return {rows:[],total:0,cut:0,sent:0,returned:0,inSewing:0,pending:0,completed:0,percent:0};
   const grouped=new Map();
@@ -115,7 +140,8 @@ export default function OrdersCut({workspace,session,setMessage,reports=[],subli
    const sent=Math.min(row.quantity,history.sent),returned=Math.min(sent,history.returned),inSewing=Math.max(0,sent-returned),pending=Math.max(0,row.quantity-sent);
    // Uma peça enviada à costura necessariamente já passou pelo corte.
    // O envio funciona como evidência de corte, sem somar duas vezes ao corte manual.
-   row.cut=Math.max(row.cut,sent);
+   const listedCut=Math.min(row.quantity,Number(listCutByOrderProduct.get(normalizeMatch(current.order_number)+'|'+normalizeMatch(row.product))||0));
+   row.cut=Math.max(row.cut,sent,listedCut);
    // Progresso do pedido considera as peças já encaminhadas à costura.
    // Para produtos sem costura, considera as peças já cortadas.
    const completed=row.sewingRequired?returned:Math.min(row.quantity,row.cut);
@@ -124,15 +150,17 @@ export default function OrdersCut({workspace,session,setMessage,reports=[],subli
   });
   const total=rows.reduce((n,row)=>n+row.quantity,0),cut=rows.reduce((n,row)=>n+Math.min(row.quantity,row.cut),0),sent=rows.reduce((n,row)=>n+row.sent,0),returned=rows.reduce((n,row)=>n+row.returned,0),inSewing=rows.reduce((n,row)=>n+row.inSewing,0),pending=rows.reduce((n,row)=>n+(row.sewingRequired?row.pending:0),0),completed=rows.reduce((n,row)=>n+row.completed,0),advanced=rows.reduce((n,row)=>n+row.advanced,0),sewingTotal=rows.reduce((n,row)=>n+(row.sewingRequired?row.quantity:0),0),sewingPercent=sewingTotal?sent/sewingTotal*100:0,cutPercent=total?cut/total*100:0;
   return {rows,total,cut,sent,returned,inSewing,pending,completed,advanced,percent:total?advanced/total*100:0,cutPercent,sewingTotal,sewingPercent,currentlyInSewingPercent:sewingTotal?inSewing/sewingTotal*100:0};
- },[current,productionByOrderProduct]);
- const isDirectItem=item=>{const code=normalizeMatch(item.product_code||'');const name=normalizeMatch(item.product_name||'');return code==='PCOPO'||name.includes('PORTACOPOS')||code.startsWith('MPAD')||name.includes('MOUSEPAD')||code==='TOA'||name.includes('TOALHADEBANHO')};
+ },[current,productionByOrderProduct,listCutByOrderProduct]);
+ const isBathTowel=item=>normalizeMatch(item.product_code||'')==='TOA'||normalizeMatch(item.product_name||'').includes('TOALHADEBANHO');
+ const isDirectItem=item=>{const code=normalizeMatch(item.product_code||'');const name=normalizeMatch(item.product_name||'');return code==='PCOPO'||name.includes('PORTACOPOS')||code.startsWith('MPAD')||name.includes('MOUSEPAD')||isBathTowel(item)};
  const forwardDirectToSeparation=async item=>{
   const amount=Math.min(Number(item.quantity)||0,Math.max(0,Number(item.cut_quantity||0)+Number(item.legacy_cut_quantity||0)));
-  const sublimator=String(directSublimator[item.id]||'').trim();
+  const external=isBathTowel(item)&&directProductionType[item.id]==='external';
+  const sublimator=external?'PRODUÇÃO EXTERNA':String(directSublimator[item.id]||'').trim();
   const sublimatedAt=String(directSublimatedAt[item.id]||'').trim();
   if(amount<=0){setMessage('Registre primeiro o corte real deste produto.');return}
-  if(!sublimator){setMessage('Informe quem sublimou antes de encaminhar para separação.');return}
-  if(!sublimatedAt){setMessage('Informe o dia em que a sublimação foi realizada.');return}
+  if(!external&&!sublimator){setMessage('Informe quem sublimou antes de encaminhar para separação.');return}
+  if(!sublimatedAt){setMessage(external?'Informe a data de recebimento da produção externa.':'Informe o dia em que a sublimação foi realizada.');return}
   setBusy(true);
   const {error}=await supabase.from('workneo_order_items').update({sewing_required:false,sublimated_quantity:amount,sublimator,sublimated_at:sublimatedAt,direct_separation_quantity:amount}).eq('id',item.id);
   if(error)setMessage('Não foi possível encaminhar para separação. Execute a atualização SQL necessária e tente novamente: '+error.message);
@@ -173,7 +201,7 @@ export default function OrdersCut({workspace,session,setMessage,reports=[],subli
  };
  const recordCut=async(item)=>{
   const value=Number(cutQty[item.id]||0);
-  const manualCut=Number(item.legacy_cut_quantity||0)+Number(item.cut_quantity||0);const sentHistory=productionByOrderProduct.get(normalizeMatch(current?.order_number)+'|'+normalizeMatch(item.product_name))||{sent:0};const already=Math.min(Number(item.quantity),Math.max(manualCut,Number(sentHistory.sent)||0));
+  const manualCut=Number(item.legacy_cut_quantity||0)+Number(item.cut_quantity||0);const sentHistory=productionByOrderProduct.get(normalizeMatch(current?.order_number)+'|'+normalizeMatch(item.product_name))||{sent:0};const listedCut=Number(listCutByItem.get(item.id)||0);const already=Math.min(Number(item.quantity),Math.max(manualCut,Number(sentHistory.sent)||0,listedCut));
   const remaining=Math.max(0,Number(item.quantity)-already);
   if(value<=0||value>remaining){setMessage('Informe uma quantidade maior que zero e até '+fmt(remaining)+'.');return}
   setBusy(true);
@@ -206,8 +234,8 @@ export default function OrdersCut({workspace,session,setMessage,reports=[],subli
   </section>
   {current&&<section className="panel"><div className="section-head"><div><div className="eyebrow">PEDIDO SELECIONADO</div><h2>Pedido {current.order_number}</h2><p>{current.customer_name||'Cliente não informado'}</p></div>{admin&&<button className="secondary-action" disabled={busy} onClick={deleteOrder}>🗑 EXCLUIR PEDIDO</button>}</div>
    {admin&&<><h3>Adicionar produto</h3><div className="form-grid"><label>PRODUTO / CÓDIGO<select value={productCode} onChange={e=>{setProductCode(e.target.value);setProductName(CATALOG.find(x=>x[0]===e.target.value)?.[1]||'')}}><option value="">Selecione...</option>{CATALOG.map(([code,name])=><option key={code} value={code}>{code} · {name}</option>)}</select></label><label>NOME DO PRODUTO<input value={productName} onChange={e=>setProductName(e.target.value)} placeholder="Confirme o nome do produto"/></label>{sewing!=='no'&&<label>COR<select value={color} onChange={e=>setColor(e.target.value)}><option value="">Selecione...</option>{COLORS.map(c=><option key={c}>{c}</option>)}</select></label>}<label>QUANTIDADE<input type="number" min="0.01" step="0.01" value={qty} onChange={e=>setQty(e.target.value)}/></label><label>PRECISA DE COSTURA?<select value={sewing} onChange={e=>setSewing(e.target.value)}><option value="">Definir depois</option><option value="yes">Sim</option><option value="no">Não</option></select></label></div><button className="primary" disabled={busy} onClick={addItem}>＋ ADICIONAR PRODUTO</button></>}
-   {admin&&<><h3 style={{marginTop:22}}>Sublimação e envio direto à separação — sem costura</h3><p className="hint">PORTA COPOS, MOUSE PAD (incluindo ergonômico e gamer) e TOALHA DE BANHO não entram na aba LISTAS. Registre o corte, informe quem sublimou e encaminhe diretamente à separação.</p><div className="table-wrap"><table><thead><tr><th>PRODUTO</th><th>CORTADO</th><th>QUEM SUBLIMOU</th><th>DIA DA SUBLIMAÇÃO</th><th>STATUS / AÇÃO</th></tr></thead><tbody>{(current.workneo_order_items||[]).filter(isDirectItem).map(item=>{const cut=Math.min(Number(item.quantity)||0,Math.max(0,Number(item.cut_quantity||0)+Number(item.legacy_cut_quantity||0)));const hasSublimationRecord=Boolean(item.sublimator&&item.sublimated_at);const sent=hasSublimationRecord?Math.min(cut,Number(item.direct_separation_quantity||0)):0;return <tr key={'direct-'+item.id}><td><b>{item.product_name}</b><small>Pedido {current.order_number} · {fmt(item.quantity)} peças</small></td><td>{fmt(cut)}</td><td><select value={directSublimator[item.id]??item.sublimator??''} onChange={e=>setDirectSublimator(v=>({...v,[item.id]:e.target.value}))} disabled={busy||hasSublimationRecord}><option value="">Selecione quem sublimou</option>{sublimadores.map(name=><option key={name} value={name}>{name}</option>)}</select></td><td><input type="date" value={directSublimatedAt[item.id]??item.sublimated_at??''} onChange={e=>setDirectSublimatedAt(v=>({...v,[item.id]:e.target.value}))} disabled={busy||hasSublimationRecord} /></td><td>{hasSublimationRecord?<b style={{color:'#16a36a'}}>ENVIADO À SEPARAÇÃO: {fmt(sent)}</b>:<button className="primary" disabled={busy||cut<=0||!sublimadores.length} onClick={()=>forwardDirectToSeparation(item)}>MARCAR SUBLIMADO E ENCAMINHAR</button>}</td></tr>})}</tbody></table></div></>}
-   {admin&&<><h3 style={{marginTop:22}}>Registrar corte realizado</h3><p className="hint">Informe quantas peças deste produto foram realmente cortadas. O sistema soma ao corte já registrado e não permite ultrapassar a quantidade do pedido.</p><div className="table-wrap"><table><thead><tr><th>PRODUTO</th><th>CÓDIGO</th><th>QUANTIDADE PEDIDA</th><th>JÁ CORTADO</th><th>FALTA CORTAR</th><th>QUANTIDADE CORTADA AGORA</th><th>AÇÃO</th></tr></thead><tbody>{(current.workneo_order_items||[]).map(item=>{const manualCut=Math.max(0,Number(item.legacy_cut_quantity)||0)+Math.max(0,Number(item.cut_quantity)||0);const sentHistory=productionByOrderProduct.get(normalizeMatch(current.order_number)+'|'+normalizeMatch(item.product_name))||{sent:0};const already=Math.min(Number(item.quantity)||0,Math.max(manualCut,Number(sentHistory.sent)||0));const remaining=Math.max(0,(Number(item.quantity)||0)-already);return <tr key={item.id}><td><b>{item.product_name}</b></td><td>{item.product_code||'—'}</td><td>{fmt(item.quantity)}</td><td>{fmt(already)}</td><td>{fmt(remaining)}</td><td><input aria-label={'Quantidade cortada agora - '+item.product_name} type="number" min="0" max={remaining} step="1" value={cutQty[item.id]||''} disabled={busy||remaining<=0} onChange={e=>setCutQty(v=>({...v,[item.id]:e.target.value}))} placeholder="Digite a quantidade" style={{width:150}}/></td><td><button className="primary" disabled={busy||remaining<=0||!(Number(cutQty[item.id])>0)} onClick={()=>recordCut(item)}>REGISTRAR CORTE</button></td></tr>})}</tbody></table></div></>}
+   {admin&&<><h3 style={{marginTop:22}}>Sublimação e envio direto à separação — sem costura</h3><p className="hint">PORTA COPOS, MOUSE PAD (incluindo ergonômico e gamer) e TOALHA DE BANHO não entram na aba LISTAS. Registre o corte, informe quem sublimou e encaminhe diretamente à separação.</p><div className="table-wrap"><table><thead><tr><th>PRODUTO</th><th>CORTADO</th><th>ORIGEM / QUEM SUBLIMOU</th><th>DATA DA SUBLIMAÇÃO / RECEBIMENTO</th><th>STATUS / AÇÃO</th></tr></thead><tbody>{(current.workneo_order_items||[]).filter(isDirectItem).map(item=>{const cut=Math.min(Number(item.quantity)||0,Math.max(0,Number(item.cut_quantity||0)+Number(item.legacy_cut_quantity||0)));const hasSublimationRecord=Boolean(item.sublimator&&item.sublimated_at);const sent=hasSublimationRecord?Math.min(cut,Number(item.direct_separation_quantity||0)):0;return <tr key={'direct-'+item.id}><td><b>{item.product_name}</b><small>Pedido {current.order_number} · {fmt(item.quantity)} peças</small></td><td>{fmt(cut)}</td><td>{isBathTowel(item)?<><select value={directProductionType[item.id]??(item.sublimator==='PRODUÇÃO EXTERNA'?'external':'internal')} onChange={e=>setDirectProductionType(v=>({...v,[item.id]:e.target.value}))} disabled={busy||hasSublimationRecord}><option value="internal">PRODUÇÃO INTERNA</option><option value="external">PRODUÇÃO EXTERNA</option></select>{(directProductionType[item.id]??(item.sublimator==='PRODUÇÃO EXTERNA'?'external':'internal'))==='external'?<small>Pronta para separação</small>:<select value={directSublimator[item.id]??(item.sublimator==='PRODUÇÃO EXTERNA'?'':item.sublimator)??''} onChange={e=>setDirectSublimator(v=>({...v,[item.id]:e.target.value}))} disabled={busy||hasSublimationRecord}><option value="">Selecione quem sublimou</option>{sublimadores.map(name=><option key={name} value={name}>{name}</option>)}</select>}</>:<select value={directSublimator[item.id]??item.sublimator??''} onChange={e=>setDirectSublimator(v=>({...v,[item.id]:e.target.value}))} disabled={busy||hasSublimationRecord}><option value="">Selecione quem sublimou</option>{sublimadores.map(name=><option key={name} value={name}>{name}</option>)}</select>}</td><td><input type="date" aria-label={isBathTowel(item)&&directProductionType[item.id]==='external'?'Data de recebimento externo':'Data da sublimação'} value={directSublimatedAt[item.id]??item.sublimated_at??''} onChange={e=>setDirectSublimatedAt(v=>({...v,[item.id]:e.target.value}))} disabled={busy||hasSublimationRecord} /></td><td>{hasSublimationRecord?<b style={{color:'#16a36a'}}>ENVIADO À SEPARAÇÃO: {fmt(sent)}</b>:<button className="primary" disabled={busy||cut<=0||(isBathTowel(item)?((directProductionType[item.id]??'internal')==='internal'&&!sublimadores.length):!sublimadores.length)} onClick={()=>forwardDirectToSeparation(item)}>{isBathTowel(item)&&directProductionType[item.id]==='external'?'CONFIRMAR PRODUÇÃO EXTERNA':'MARCAR SUBLIMADO E ENCAMINHAR'</button>}</td></tr>})}</tbody></table></div></>}
+   {admin&&<><h3 style={{marginTop:22}}>Registrar corte realizado</h3><p className="hint">Informe quantas peças deste produto foram realmente cortadas. O sistema soma ao corte já registrado e não permite ultrapassar a quantidade do pedido.</p><div className="table-wrap"><table><thead><tr><th>PRODUTO</th><th>CÓDIGO</th><th>QUANTIDADE PEDIDA</th><th>JÁ CORTADO</th><th>FALTA CORTAR</th><th>QUANTIDADE CORTADA AGORA</th><th>AÇÃO</th></tr></thead><tbody>{(current.workneo_order_items||[]).map(item=>{const manualCut=Math.max(0,Number(item.legacy_cut_quantity)||0)+Math.max(0,Number(item.cut_quantity)||0);const sentHistory=productionByOrderProduct.get(normalizeMatch(current.order_number)+'|'+normalizeMatch(item.product_name))||{sent:0};const listedCut=Number(listCutByItem.get(item.id)||0);const already=Math.min(Number(item.quantity)||0,Math.max(manualCut,Number(sentHistory.sent)||0,listedCut));const remaining=Math.max(0,(Number(item.quantity)||0)-already);return <tr key={item.id}><td><b>{item.product_name}</b></td><td>{item.product_code||'—'}</td><td>{fmt(item.quantity)}</td><td>{fmt(already)}</td><td>{fmt(remaining)}</td><td><input aria-label={'Quantidade cortada agora - '+item.product_name} type="number" min="0" max={remaining} step="1" value={cutQty[item.id]||''} disabled={busy||remaining<=0} onChange={e=>setCutQty(v=>({...v,[item.id]:e.target.value}))} placeholder="Digite a quantidade" style={{width:150}}/></td><td><button className="primary" disabled={busy||remaining<=0||!(Number(cutQty[item.id])>0)} onClick={()=>recordCut(item)}>REGISTRAR CORTE</button></td></tr>})}</tbody></table></div></>}
    <div className="summary-grid" style={{marginTop:18}}>
     <article className="summary-card"><b>{currentProgress.cutPercent.toFixed(1).replace('.',',')}%</b><small>CORTE DO PEDIDO</small></article>
     <article className="summary-card"><b>{fmt(currentProgress.cut)} / {fmt(currentProgress.total)}</b><small>PEÇAS CORTADAS</small></article>
