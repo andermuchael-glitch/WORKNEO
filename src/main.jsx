@@ -221,6 +221,7 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
  },[baseRows,pendingItems,search,onlySewing,showPending,registeredOrders,registeredProgress]);
  const [expandedOrder,setExpandedOrder]=useState('');
  const [expandedStageOrder,setExpandedStageOrder]=useState('');
+ const [expandedVisualProducts,setExpandedVisualProducts]=useState({});
  const [orderViewMode,setOrderViewMode]=useState('colors');
  const [trackingTab,setTrackingTab]=useState('pedidos');
  const [showArchivedTrackingSeparation,setShowArchivedTrackingSeparation]=useState(false);
@@ -351,6 +352,10 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
        if(!visibleOrders.length)return <div className="empty">Nenhum pedido cadastrado por PDF corresponde à pesquisa.</div>;
        return <div className="visual-order-list">{visibleOrders.map(order=>{
          const sewingPercent=order.sewingTotal?Math.min(100,order.sent/order.sewingTotal*100):100;
+         const pendingCutTotal=order.rows.reduce((sum,row)=>sum+row.pendingCut,0);
+         const pendingSublimationTotal=order.rows.reduce((sum,row)=>sum+row.awaitingSublimation,0);
+         const pendingSewingTotal=order.rows.filter(row=>!row.directToSeparation).reduce((sum,row)=>sum+Math.max(0,row.quantity-row.sent),0);
+         const pendingReturnTotal=order.rows.filter(row=>!row.directToSeparation).reduce((sum,row)=>sum+Math.max(0,row.sewing-row.returned),0);
          return <article className="visual-order-card" key={'stages-'+normalizeOrderProgress(order.orderNumber)}>
            <header className="visual-order-head">
              <div className="visual-order-ident"><span className="visual-order-kicker">PEDIDO</span><strong>#{order.orderNumber}</strong><span>{order.customer||'Cliente não informado'}</span></div>
@@ -361,7 +366,18 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
              <div><span>🎨 SUBLIMAÇÃO</span><strong>{order.percentSublimated.toFixed(0)}%</strong><div className="visual-mini-track sublimation"><i style={{width:Math.min(100,order.percentSublimated)+'%'}}/></div></div>
              <div><span>🧵 ENVIO À COSTURA</span><strong>{sewingPercent.toFixed(0)}%</strong><div className="visual-mini-track sewing"><i style={{width:sewingPercent+'%'}}/></div></div>
            </div>
+           <div className="visual-pending-summary">
+             <div className="visual-pending-heading"><strong>⚠️ O QUE FALTA</strong><span>Priorize as etapas com peças pendentes</span></div>
+             <div className="visual-pending-grid">
+               <div className={pendingCutTotal?'has-pending':''}><span>✂️ FALTA CORTAR</span><b>{fmt(pendingCutTotal)}</b></div>
+               <div className={pendingSublimationTotal?'has-pending':''}><span>🎨 AGUARDANDO SUBLIMAÇÃO</span><b>{fmt(pendingSublimationTotal)}</b></div>
+               <div className={pendingSewingTotal?'has-pending':''}><span>📋 FALTA ENVIAR À COSTURA</span><b>{fmt(pendingSewingTotal)}</b></div>
+               <div className={pendingReturnTotal?'has-pending':''}><span>📦 FALTA RETORNAR</span><b>{fmt(pendingReturnTotal)}</b></div>
+             </div>
+           </div>
            <div className="visual-product-list">{order.rows.map((row,i)=>{
+             const productKey=normalizeOrderProgress(order.orderNumber)+'-'+i;
+             const productExpanded=!!expandedVisualProducts[productKey];
              const stages=[
                {key:'cut',icon:'✂️',name:'CORTE',done:row.cut,pending:row.pendingCut,detail:row.pendingCut>0?'FALTA CORTAR':'CONCLUÍDO',tone:'cut'},
                {key:'sublimation',icon:'🎨',name:'SUBLIMAÇÃO',done:row.sublimated,pending:row.awaitingSublimation,detail:row.awaitingSublimation>0?'AGUARDANDO':'CONCLUÍDO',tone:'sublimation'}
@@ -375,9 +391,13 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
                  {key:'separation',icon:'📦',name:'SEPARAÇÃO',done:row.returned,pending:Math.max(0,row.quantity-row.returned),detail:row.returned>0?'RETORNOU DA COSTURA':'AGUARDANDO RETORNO',tone:'separation'}
                );
              }
-             return <section className="visual-product-card" key={'visual-product-'+i}>
-               <div className="visual-product-head"><div><span className="visual-product-kicker">PRODUTO {i+1}</span><h3>{row.product}</h3><small>{row.code?row.code+' · ':''}{row.color!=='—'?'COR '+row.color+' · ':''}{row.directToSeparation?'VAI DIRETO PARA SEPARAÇÃO':'PASSA PELA COSTURA'}</small></div><div className="visual-product-quantity"><strong>{fmt(row.quantity)}</strong><span>PEÇAS</span></div></div>
-               <div className="visual-stage-grid">{stages.map(stage=>{
+             const productPending=stages.reduce((sum,stage)=>sum+stage.pending,0);
+             return <section className={'visual-product-card '+(productExpanded?'is-expanded':'is-collapsed')} key={'visual-product-'+i}>
+               <button type="button" className="visual-product-head visual-product-toggle" onClick={()=>setExpandedVisualProducts(current=>({...current,[productKey]:!current[productKey]}))} aria-expanded={productExpanded}>
+                 <div className="visual-product-title"><span className="visual-product-kicker">PRODUTO {i+1}</span><h3>{row.product}</h3><small>{row.code?row.code+' · ':''}{row.color!=='—'?'COR '+row.color+' · ':''}{row.directToSeparation?'VAI DIRETO PARA SEPARAÇÃO':'PASSA PELA COSTURA'}</small></div>
+                 <div className="visual-product-quick"><span className="visual-product-quantity"><strong>{fmt(row.quantity)}</strong><small>PEÇAS</small></span><span className={'visual-product-pending '+(productPending?'has-pending':'')}>{productPending?'FALTAM '+fmt(productPending):'✓ SEM PENDÊNCIAS'}</span><span className="visual-product-chevron">{productExpanded?'▲':'▼'}</span></div>
+               </button>
+               {productExpanded&&<div className="visual-stage-grid">{stages.map(stage=>{
                  const percent=row.quantity?Math.min(100,stage.done/row.quantity*100):0;
                  const isComplete=stage.done>=row.quantity&&row.quantity>0;
                  return <div className={'visual-stage visual-stage-'+stage.tone} key={stage.key}>
@@ -387,7 +407,7 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
                    <span className={'visual-stage-status '+(isComplete?'is-complete':stage.done>0?'is-progress':'is-waiting')}>{isComplete?'✓ CONCLUÍDO':stage.detail}</span>
                    {stage.pending>0&&<span className="visual-stage-pending">FALTAM {fmt(stage.pending)}</span>}
                  </div>;
-               })}</div>
+               })}</div>}
              </section>;
            })}</div>
            <footer className="visual-order-foot"><span>✂️ Cortadas: <b>{fmt(order.cut)} / {fmt(order.total)}</b></span><span>🎨 Sublimadas: <b>{fmt(order.sublimated)} / {fmt(order.total)}</b></span><span>🧵 Na costura: <b>{fmt(order.sewing)}</b></span><span>📦 Em separação: <b>{fmt(order.returned+order.awaitingSeparation)}</b></span></footer>
