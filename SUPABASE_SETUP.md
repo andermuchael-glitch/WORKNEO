@@ -33,7 +33,7 @@ Na primeira entrada, se a conta ainda não possuir dados na nuvem, o WORKNEO env
 Os botões `⬇ BACKUP` e `⬆ RESTAURAR` continuam funcionando. O backup JSON é independente da nuvem e permanece compatível com a estrutura atual do WORKNEO.
 
 ## 5. Sincronização
-Cada alteração salva no WORKNEO é enviada automaticamente para a nuvem. O outro dispositivo recebe alterações pelo Supabase Realtime e atualiza as listas/relatórios sem precisar importar JSON.
+Cada alteração salva no WORKNEO é enviada automaticamente para a nuvem. Para sincronização instantânea entre todos os membros da equipe, execute também `supabase/workneo_realtime.sql` no SQL Editor. O script cria somente uma tabela auxiliar de eventos, protegida por RLS, e um gatilho que publica a versão alterada; não modifica nem apaga os dados operacionais. O aplicativo recebe o evento por WebSocket e busca o snapshot autorizado pela função `get_workneo_workspace_data`. Se a conexão cair, há verificação de segurança a cada 15 segundos e atualização ao reconectar.
 
 A chave publishable/anon pode ficar no frontend quando as tabelas estão protegidas por RLS; nunca coloque a service-role/secret key no aplicativo.
 
