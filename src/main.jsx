@@ -397,16 +397,54 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
 
    <section className="panel" id="pedidos">
      <div className="section-head"><div><div className="eyebrow">🏭 VISÃO GERAL DA FÁBRICA</div><h2>Etapas de Produção</h2><p>Acompanhe cada produto do pedido até o retorno da costura. Os números são atualizados pelos lançamentos existentes.</p></div></div>
-     {[...registeredProgress.values()].filter(order=>!search||[order.orderNumber,order.customer,...order.rows.map(row=>row.product+' '+row.code)].join(' ').toLowerCase().includes(search)).length===0?<div className="empty">Nenhum pedido cadastrado por PDF corresponde à pesquisa.</div>:[...registeredProgress.values()].filter(order=>!search||[order.orderNumber,order.customer,...order.rows.map(row=>row.product+' '+row.code)].join(' ').toLowerCase().includes(search)).map(order=><div key={'stages-'+normalizeOrderProgress(order.orderNumber)} style={{marginBottom:18,border:'1px solid #d9e2ee',borderRadius:13,overflow:'hidden'}}>
-       <div style={{padding:'12px 15px',background:'#142c5c',color:'#fff',display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><strong>Pedido {order.orderNumber}</strong><span style={{fontSize:12,opacity:.9}}>{order.customer||'Cliente não informado'} · {fmt(order.total)} peças</span></div>
-       <div className="table-wrap compact"><table style={{minWidth:850}}><thead><tr><th>PRODUTO</th><th>IMPRESSO (PDF)</th><th>FALTA CORTAR</th><th>CORTADO</th><th>AGUARDANDO SUBLIMAÇÃO</th><th>SUBLIMADO</th><th>AGUARDANDO ENVIO</th><th>NA COSTURA</th><th>RETORNOU</th><th>SEPARAÇÃO</th></tr></thead><tbody>{order.rows.map((row,i)=>{
-        const cell=(value,complete,total)=>{const done=total>0&&value>=total;return <td style={{textAlign:'center',fontWeight:800,color:done?'#16a36a':value>0?'#d97706':'#64748b'}}>{fmt(value)}{total>0&&<small style={{display:'block',fontWeight:500,color:'#718096',fontSize:10}}>{Math.min(100,value/total*100).toFixed(0)}%</small>}</td>};
-        const waitingSewing=row.sewingRequired?Math.max(0,row.listed-row.sent):0;
-        const separation=row.directToSeparation?row.separationCompleted+'/'+row.listed:'—';
-        return <tr key={'stage-'+i}><td><b>{row.product}</b><small>{row.code}{row.color!=='—'?' · '+row.color:''}</small></td>{cell(row.quantity,row.quantity,row.quantity)}{cell(row.pendingCut,0,row.quantity)}{cell(row.cut,row.cut,row.quantity)}{cell(row.awaitingSublimation,0,row.quantity)}{cell(row.sublimated,row.sublimated,row.quantity)}{cell(waitingSewing,0,row.quantity)}{cell(row.sewing,row.sewing,row.quantity)}{cell(row.returned,row.returned,row.quantity)}<td style={{textAlign:'center',fontWeight:800,color:row.directToSeparation?(row.separationCompleted>=row.listed?'#16a36a':'#d97706'):'#64748b'}}>{separation}{row.directToSeparation&&<small style={{display:'block',fontSize:10,color:'#718096'}}>{row.separationCompleted>=row.listed?'Concluído':'Aguardando'}</small>}</td></tr>;
-       })}</tbody></table></div>
-       <div style={{padding:'9px 13px',background:'#f3f6fa',display:'flex',gap:14,flexWrap:'wrap',fontSize:11,color:'#526176'}}><span>✂ Corte: <b>{order.percentCut.toFixed(1).replace('.',',')}%</b></span><span>🎨 Sublimação: <b>{order.percentSublimated.toFixed(1).replace('.',',')}%</b></span><span>🧵 Enviado à costura: <b>{order.sewingTotal?Math.min(100,order.sent/order.sewingTotal*100).toFixed(1).replace('.',','):'0,0'}%</b></span></div>
-      </div>)}
+     {(()=>{
+       const visibleOrders=[...registeredProgress.values()].filter(order=>!search||[order.orderNumber,order.customer,...order.rows.map(row=>row.product+' '+row.code)].join(' ').toLowerCase().includes(search));
+       if(!visibleOrders.length)return <div className="empty">Nenhum pedido cadastrado por PDF corresponde à pesquisa.</div>;
+       return <div className="visual-order-list">{visibleOrders.map(order=>{
+         const sewingPercent=order.sewingTotal?Math.min(100,order.sent/order.sewingTotal*100):100;
+         return <article className="visual-order-card" key={'stages-'+normalizeOrderProgress(order.orderNumber)}>
+           <header className="visual-order-head">
+             <div className="visual-order-ident"><span className="visual-order-kicker">PEDIDO</span><strong>#{order.orderNumber}</strong><span>{order.customer||'Cliente não informado'}</span></div>
+             <div className="visual-order-total"><strong>{fmt(order.total)}</strong><span>PEÇAS NO PEDIDO</span></div>
+           </header>
+           <div className="visual-order-overview">
+             <div><span>✂️ CORTE</span><strong>{order.percentCut.toFixed(0)}%</strong><div className="visual-mini-track"><i style={{width:Math.min(100,order.percentCut)+'%'}}/></div></div>
+             <div><span>🎨 SUBLIMAÇÃO</span><strong>{order.percentSublimated.toFixed(0)}%</strong><div className="visual-mini-track sublimation"><i style={{width:Math.min(100,order.percentSublimated)+'%'}}/></div></div>
+             <div><span>🧵 ENVIO À COSTURA</span><strong>{sewingPercent.toFixed(0)}%</strong><div className="visual-mini-track sewing"><i style={{width:sewingPercent+'%'}}/></div></div>
+           </div>
+           <div className="visual-product-list">{order.rows.map((row,i)=>{
+             const stages=[
+               {key:'cut',icon:'✂️',name:'CORTE',done:row.cut,pending:row.pendingCut,detail:row.pendingCut>0?'FALTA CORTAR':'CONCLUÍDO',tone:'cut'},
+               {key:'sublimation',icon:'🎨',name:'SUBLIMAÇÃO',done:row.sublimated,pending:row.awaitingSublimation,detail:row.awaitingSublimation>0?'AGUARDANDO':'CONCLUÍDO',tone:'sublimation'}
+             ];
+             if(row.directToSeparation){
+               stages.push({key:'separation',icon:'📦',name:'SEPARAÇÃO',done:row.separationCompleted,pending:row.awaitingSeparation,detail:row.awaitingSeparation>0?'AGUARDANDO SEPARAÇÃO':'CONCLUÍDO',tone:'separation'});
+             }else{
+               stages.push(
+                 {key:'waiting',icon:'📋',name:'AGUARDANDO COSTURA',done:row.sent,pending:Math.max(0,row.quantity-row.sent),detail:row.listed>0?'NA FILA DE ENVIO':row.sent>0?'ENVIO INICIADO':'AGUARDANDO',tone:'waiting'},
+                 {key:'sewing',icon:'🧵',name:'NA COSTURA',done:row.sewing,pending:Math.max(0,row.quantity-row.sewing),detail:row.sewing>0?'COM A COSTUREIRA':'AINDA NÃO RECEBIDO',tone:'sewing'},
+                 {key:'separation',icon:'📦',name:'SEPARAÇÃO',done:row.returned,pending:Math.max(0,row.quantity-row.returned),detail:row.returned>0?'RETORNOU DA COSTURA':'AGUARDANDO RETORNO',tone:'separation'}
+               );
+             }
+             return <section className="visual-product-card" key={'visual-product-'+i}>
+               <div className="visual-product-head"><div><span className="visual-product-kicker">PRODUTO {i+1}</span><h3>{row.product}</h3><small>{row.code?row.code+' · ':''}{row.color!=='—'?'COR '+row.color+' · ':''}{row.directToSeparation?'VAI DIRETO PARA SEPARAÇÃO':'PASSA PELA COSTURA'}</small></div><div className="visual-product-quantity"><strong>{fmt(row.quantity)}</strong><span>PEÇAS</span></div></div>
+               <div className="visual-stage-grid">{stages.map(stage=>{
+                 const percent=row.quantity?Math.min(100,stage.done/row.quantity*100):0;
+                 const isComplete=stage.done>=row.quantity&&row.quantity>0;
+                 return <div className={'visual-stage visual-stage-'+stage.tone} key={stage.key}>
+                   <div className="visual-stage-title"><span>{stage.icon}</span><b>{stage.name}</b></div>
+                   <strong className="visual-stage-number">{fmt(stage.done)} <small>/ {fmt(row.quantity)}</small></strong>
+                   <div className="visual-stage-track"><i style={{width:percent+'%'}}/></div>
+                   <span className={'visual-stage-status '+(isComplete?'is-complete':stage.done>0?'is-progress':'is-waiting')}>{isComplete?'✓ CONCLUÍDO':stage.detail}</span>
+                   {stage.pending>0&&<span className="visual-stage-pending">FALTAM {fmt(stage.pending)}</span>}
+                 </div>;
+               })}</div>
+             </section>;
+           })}</div>
+           <footer className="visual-order-foot"><span>✂️ Cortadas: <b>{fmt(order.cut)} / {fmt(order.total)}</b></span><span>🎨 Sublimadas: <b>{fmt(order.sublimated)} / {fmt(order.total)}</b></span><span>🧵 Na costura: <b>{fmt(order.sewing)}</b></span><span>📦 Em separação: <b>{fmt(order.returned+order.awaitingSeparation)}</b></span></footer>
+         </article>;
+       })}</div>;
+     })()}
      <div className="section-head" style={{marginTop:22}}><div><div className="eyebrow">📦 CONTROLE POR PEDIDO</div><h2>Pedidos / Produção</h2><p>Clique em um pedido para expandir os detalhes e alternar entre totais e cores.</p></div></div>
      {orders.length?<div className="order-list">{orders.map(order=>{
        const status=statusFor(order),open=expandedOrder===order.pedido,registered=registeredProgress.get(normalizeOrderProgress(order.pedido));
