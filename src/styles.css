@@ -647,3 +647,9 @@ body.theme-black .tabs button:focus-visible,body.theme-black button:focus-visibl
 .order-board-bottom span:last-child{color:#7dd3fc}
 .orders-count{margin:13px 2px 0;color:#9fb4ca;font-size:12px;font-weight:700}
 @media(max-width:600px){.orders-board{grid-template-columns:1fr}.orders-search{flex-wrap:wrap}.orders-search input{font-size:14px!important}.order-board-card{padding:13px}}
+
+
+/* Arquivamento de pedidos concluídos */
+.orders-view-toggle{display:flex;gap:8px;margin:14px 0 4px;flex-wrap:wrap}
+.orders-view-toggle button{padding:10px 16px;border:1px solid #405873;border-radius:9px;background:#14263a;color:#b9cce0;font-weight:900;font-size:12px;cursor:pointer}
+.orders-view-toggle button.active{background:linear-gradient(110deg,#1677df,#6554df);border-color:#5ca9ff;color:#fff;box-shadow:0 4px 14px rgba(37,99,235,.2)}
