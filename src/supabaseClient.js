@@ -209,39 +209,76 @@ export function subscribeToWorkspaceData(workspaceId,onData,onStatus){
   if(!supabase||!workspaceId) return ()=>{};
   let alive=true;
   let loading=false;
-  let polling=false;
+  let reloadRequested=false;
+  let channelConnected=false;
   let lastVersion='';
   const loadFull=async()=>{
-    if(loading)return;
+    if(!alive)return;
+    if(loading){reloadRequested=true;return;}
     loading=true;
     try{
-      const {data,error}=await supabase.rpc('get_workneo_workspace_data',{p_workspace_id:workspaceId});
-      if(error)throw error;
-      if(!alive)return;
-      lastVersion=String(data?.updated_at||'');
-      onData(data);
+      do{
+        reloadRequested=false;
+        const {data,error}=await supabase.rpc('get_workneo_workspace_data',{p_workspace_id:workspaceId});
+        if(error)throw error;
+        if(!alive)return;
+        const version=String(data?.updated_at||'');
+        if(version!==lastVersion){
+          lastVersion=version;
+          onData(data);
+        }
+      }while(reloadRequested&&alive);
+    }catch(error){
+      if(alive)onStatus?.('CHANNEL_ERROR',error);
     }finally{
       loading=false;
+      if(reloadRequested&&alive)void loadFull();
     }
   };
-  const poll=async()=>{
-    if(!alive||polling||loading)return;
-    polling=true;
+
+  const channel=supabase
+    .channel('workneo-sync-'+workspaceId)
+    .on('postgres_changes',{
+      event:'*',
+      schema:'public',
+      table:'workneo_sync_events',
+      filter:'workspace_id=eq.'+workspaceId
+    },payload=>{
+      const version=String(payload?.new?.updated_at||'');
+      if(version&&version===lastVersion)return;
+      void loadFull();
+    })
+    .subscribe(status=>{
+      if(!alive)return;
+      channelConnected=status==='SUBSCRIBED';
+      onStatus?.(status);
+      // Ao reconectar, recupera qualquer alteração ocorrida enquanto estava offline.
+      if(channelConnected)void loadFull();
+    });
+
+  // Primeira carga independente do tempo de conexão do WebSocket.
+  void loadFull();
+
+  // Fallback econômico: consulta a versão somente quando o Realtime estiver desconectado.
+  const fallbackTimer=setInterval(async()=>{
+    if(!alive||channelConnected||loading)return;
     try{
       const {data,error}=await supabase.rpc('get_workneo_workspace_version',{p_workspace_id:workspaceId});
       if(error)throw error;
       if(!alive)return;
       const version=String(data?.updated_at||'');
       if(version&&version!==lastVersion)await loadFull();
-      onStatus?.('SUBSCRIBED');
     }catch(error){
       if(alive)onStatus?.('CHANNEL_ERROR',error);
-    }finally{
-      polling=false;
     }
+  },15000);
+
+  const handleOnline=()=>{if(alive)void loadFull();};
+  if(typeof window!=='undefined')window.addEventListener('online',handleOnline);
+  return ()=>{
+    alive=false;
+    clearInterval(fallbackTimer);
+    if(typeof window!=='undefined')window.removeEventListener('online',handleOnline);
+    supabase.removeChannel(channel);
   };
-  loadFull().then(()=>onStatus?.('SUBSCRIBED')).catch(error=>onStatus?.('CHANNEL_ERROR',error));
-  // Verifica a versão remota a cada 5 segundos sem empilhar consultas.
-  const timer=setInterval(poll,5000);
-  return ()=>{alive=false;clearInterval(timer)};
 }
