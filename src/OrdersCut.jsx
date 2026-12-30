@@ -256,11 +256,36 @@ export default function OrdersCut({workspace,session,setMessage,reports=[],lists
   setSelected('');setCutQty(v=>{const next={...v};for(const item of current.workneo_order_items||[])delete next[item.id];return next});
   await load();setMessage('Pedido '+current.order_number+' e seus produtos foram excluídos.');setBusy(false);
  };
- const totals=useMemo(()=>orders.reduce((a,o)=>{for(const i of o.workneo_order_items||[]){a.items++;a.total+=Number(i.quantity);a.cut+=Math.min(Number(i.quantity),Number(i.legacy_cut_quantity||0)+Number(i.cut_quantity||0))}return a},{items:0,total:0,cut:0}),[orders]);
+ const totals=useMemo(()=>{
+  const activeOrders=orders.filter(order=>!order.archived_at);
+  const result={items:0,total:0,cut:0};
+  for(const order of activeOrders){
+   const grouped=new Map();
+   for(const item of order.workneo_order_items||[]){
+    const quantity=Math.max(0,Number(item.quantity)||0);
+    const key=normalizeMatch(item.product_name);
+    const row=grouped.get(key)||{quantity:0,manual:0};
+    row.quantity+=quantity;
+    row.manual+=Math.max(0,Number(item.legacy_cut_quantity)||0)+Math.max(0,Number(item.cut_quantity)||0);
+    grouped.set(key,row);
+    result.items++;
+    result.total+=quantity;
+   }
+   for(const [product,row] of grouped){
+    const key=normalizeMatch(order.order_number)+'|'+product;
+    const sent=Math.max(0,Number(productionByOrderProduct.get(key)?.sent)||0);
+    const listed=Math.max(0,Number(listCutByOrderProduct.get(key)||0));
+    // Envio à costura e presença nas listas comprovam que as peças já passaram pelo corte.
+    // Usa o maior registro, não soma as fontes, para não duplicar a mesma produção.
+    result.cut+=Math.min(row.quantity,Math.max(row.manual,sent,listed));
+   }
+  }
+  return {...result,orders:activeOrders.length};
+ },[orders,productionByOrderProduct,listCutByOrderProduct]);
  return <main className="page">
   <section className="panel">
    <div className="section-head"><div><div className="eyebrow">📦 NOVO MÓDULO</div><h2>PEDIDOS E CORTE</h2><p>Cadastro estruturado separado das listas antigas. O registro de corte é feito somente quando a quantidade foi realmente cortada.</p></div></div>
-   <div className="summary-grid"><article className="summary-card"><b>{orders.length}</b><small>PEDIDOS</small></article><article className="summary-card"><b>{fmt(totals.total)}</b><small>PEÇAS NOS PEDIDOS</small></article><article className="summary-card"><b>{fmt(totals.cut)}</b><small>CORTE REGISTRADO</small></article><article className="summary-card"><b>{fmt(Math.max(0,totals.total-totals.cut))}</b><small>FALTA CORTAR</small></article></div>
+   <div className="summary-grid"><article className="summary-card"><b>{totals.orders}</b><small>PEDIDOS ATIVOS</small></article><article className="summary-card"><b>{fmt(totals.total)}</b><small>PEÇAS NOS PEDIDOS</small></article><article className="summary-card"><b>{fmt(totals.cut)}</b><small>CORTE REGISTRADO</small></article><article className="summary-card"><b>{fmt(Math.max(0,totals.total-totals.cut))}</b><small>FALTA CORTAR</small></article></div>
   </section>
   {admin&&<section className="panel"><h3>📄 IMPORTAR PEDIDO POR PDF</h3><p>Selecione o PDF para leitura local. O arquivo não será enviado nem armazenado; somente os dados confirmados serão salvos.</p><label>ARQUIVO PDF<input type="file" accept="application/pdf,.pdf" onChange={e=>readPdf(e.target.files?.[0])}/></label>{pdfBusy&&<div className="hint">Lendo PDF...</div>}{pdfFile&&<><div className="hint" style={{marginTop:10}}>Arquivo lido localmente: {pdfFile.name}</div><div className="form-grid"><label>NÚMERO DO PEDIDO<input value={pdfOrderNo} onChange={e=>setPdfOrderNo(e.target.value)} placeholder="Confirme o número"/></label><label>CLIENTE (OPCIONAL)<input value={pdfCustomer} onChange={e=>setPdfCustomer(e.target.value)} placeholder="Nome do cliente"/></label></div><h4>Produtos encontrados — conferência do pedido</h4><div className="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>PRODUTO</th><th>QUANTIDADE</th><th>STATUS AO IMPORTAR</th><th></th></tr></thead><tbody>{pdfItems.map((item,index)=><tr key={index}><td><input value={item.code} onChange={e=>updatePdfItem(index,'code',e.target.value)}/></td><td><input value={item.name} onChange={e=>updatePdfItem(index,'name',e.target.value)}/></td><td><input type="number" min="1" value={item.quantity} onChange={e=>updatePdfItem(index,'quantity',e.target.value)}/></td><td><b style={{color:isDirectItem({product_code:item.code,product_name:item.name})?'#94a3b8':'#16a36a'}}>{isDirectItem({product_code:item.code,product_name:item.name})?'AGUARDANDO CORTE · APÓS CORTAR, VAI DIRETO À SEPARAÇÃO':'AGUARDANDO CORTE · VAI À COSTURA'}</b></td><td><button className="secondary-action" onClick={()=>removePdfItem(index)}>Remover</button></td></tr>)}</tbody></table></div><p className="hint">A importação registra somente o pedido e as quantidades. O corte só será contabilizado quando for lançado em Registrar corte real. O PDF é lido localmente e não é armazenado.</p><details><summary>Conferir texto extraído do PDF</summary><pre style={{whiteSpace:'pre-wrap',maxHeight:240,overflow:'auto'}}>{pdfText||'Nenhum texto encontrado.'}</pre></details><button className="primary" disabled={busy||pdfBusy||!pdfItems.length} onClick={importPdf}>CONFIRMAR E CRIAR PEDIDO</button></>}</section>}
   {admin&&<section className="panel"><h3>＋ CADASTRAR PEDIDO</h3><div className="form-grid"><label>NÚMERO DO PEDIDO<input value={orderNo} onChange={e=>setOrderNo(e.target.value)} placeholder="Ex.: 12345"/></label><label>CLIENTE (OPCIONAL)<input value={customer} onChange={e=>setCustomer(e.target.value)} placeholder="Nome do cliente"/></label></div><button className="primary" disabled={busy} onClick={addOrder}>CRIAR PEDIDO</button></section>}
