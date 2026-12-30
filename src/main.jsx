@@ -391,11 +391,11 @@ function PublicShare({data,loading,error,filters,setFilters,registeredOrders=[]}
                  {key:'separation',icon:'📦',name:'SEPARAÇÃO',done:row.returned,pending:Math.max(0,row.quantity-row.returned),detail:row.returned>0?'RETORNOU DA COSTURA':'AGUARDANDO RETORNO',tone:'separation'}
                );
              }
-             const productPending=stages.reduce((sum,stage)=>sum+stage.pending,0);
+             const nextPending=stages.find(stage=>stage.pending>0);
              return <section className={'visual-product-card '+(productExpanded?'is-expanded':'is-collapsed')} key={'visual-product-'+i}>
                <button type="button" className="visual-product-head visual-product-toggle" onClick={()=>setExpandedVisualProducts(current=>({...current,[productKey]:!current[productKey]}))} aria-expanded={productExpanded}>
                  <div className="visual-product-title"><span className="visual-product-kicker">PRODUTO {i+1}</span><h3>{row.product}</h3><small>{row.code?row.code+' · ':''}{row.color!=='—'?'COR '+row.color+' · ':''}{row.directToSeparation?'VAI DIRETO PARA SEPARAÇÃO':'PASSA PELA COSTURA'}</small></div>
-                 <div className="visual-product-quick"><span className="visual-product-quantity"><strong>{fmt(row.quantity)}</strong><small>PEÇAS</small></span><span className={'visual-product-pending '+(productPending?'has-pending':'')}>{productPending?'FALTAM '+fmt(productPending):'✓ SEM PENDÊNCIAS'}</span><span className="visual-product-chevron">{productExpanded?'▲':'▼'}</span></div>
+                 <div className="visual-product-quick"><span className="visual-product-quantity"><strong>{fmt(row.quantity)}</strong><small>PEÇAS</small></span><span className={'visual-product-pending '+(nextPending?'has-pending':'')}>{nextPending?'PRÓXIMA: '+nextPending.name+' · '+fmt(nextPending.pending):'✓ SEM PENDÊNCIAS'}</span><span className="visual-product-chevron">{productExpanded?'▲':'▼'}</span></div>
                </button>
                {productExpanded&&<div className="visual-stage-grid">{stages.map(stage=>{
                  const percent=row.quantity?Math.min(100,stage.done/row.quantity*100):0;
