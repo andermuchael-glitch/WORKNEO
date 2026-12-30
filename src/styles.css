@@ -513,3 +513,31 @@ body.theme-black .page :is(.message,.toast,.notification){background:#0b1220!imp
  body.theme-black .page :is(input,select,textarea){min-height:44px}
  body.theme-black .page .table-wrap{border-radius:12px}
 }
+
+
+/* WORKNEO BLACK FIXO — tema único, legível e consistente em todo o sistema */
+html.theme-black,html.theme-black body,body.theme-black,#root,body.theme-black #root{
+ background:#0b1220!important;color:#e8eef8!important;color-scheme:dark
+}
+body.theme-black .app{background:linear-gradient(145deg,#0b1220 0%,#111c2d 55%,#101a2a 100%)!important;color:#e8eef8!important;min-height:100vh}
+body.theme-black .top{background:#101a2a!important;border-bottom:1px solid #34465e!important;color:#f3f7ff!important}
+body.theme-black .top .brand,body.theme-black .top .subtitle{color:#f3f7ff!important}
+body.theme-black .top .status,body.theme-black .top .backup-btn{background:#1e2b40!important;color:#e7f0fc!important;border:1px solid #405671!important}
+body.theme-black .top .backup-btn:hover{background:#2b405b!important;border-color:#75c7ff!important}
+body.theme-black .tabs{background:#111c2d!important;border-bottom:1px solid #34465e!important}
+body.theme-black .tabs button{background:#1b2a40!important;color:#dce8f7!important;border:1px solid #40536c!important}
+body.theme-black .tabs button.active{background:linear-gradient(135deg,#1688f8,#6657ef)!important;color:#fff!important;border-color:transparent!important}
+body.theme-black .auth-panel{background:transparent!important}
+body.theme-black .auth-card,body.theme-black .quick-launch-card{background:#1b293d!important;color:#edf4ff!important;border:1px solid #40536c!important;box-shadow:0 18px 48px #0005}
+body.theme-black .auth-card h2,body.theme-black .auth-card p,body.theme-black .auth-logo,body.theme-black .auth-note{color:#edf4ff!important}
+body.theme-black .auth-card input,body.theme-black .quick-launch-card input,body.theme-black .quick-launch-card select{background:#101b2c!important;color:#f5f8ff!important;border:1px solid #526781!important}
+body.theme-black .auth-card input::placeholder,body.theme-black .quick-launch-card input::placeholder{color:#a8b8cc!important}
+body.theme-black .auth-links button,body.theme-black .page a{color:#80caff!important}
+body.theme-black .message,body.theme-black .auth-loading{background:#15243a!important;color:#eaf3ff!important;border:1px solid #45617f!important}
+body.theme-black .tabs button:focus-visible,body.theme-black button:focus-visible,body.theme-black input:focus-visible,body.theme-black select:focus-visible,body.theme-black textarea:focus-visible{outline:2px solid #75c7ff!important;outline-offset:2px}
+@media(max-width:700px){
+ body.theme-black .top{gap:10px}
+ body.theme-black .top-actions{gap:7px}
+ body.theme-black .top .backup-btn{min-height:40px;padding:9px 11px}
+ body.theme-black .tabs{scrollbar-color:#526780 #172235}
+}
